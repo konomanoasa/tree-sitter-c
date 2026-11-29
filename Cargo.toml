@@ -1,6 +1,6 @@
 [package]
 name = "konomanoasa-tree-sitter-c"
-version = "0.1.0"
+version = "0.2.0"
 description = "Tree-sitter grammar for C."
 readme = "README.md"
 license = "MIT"
