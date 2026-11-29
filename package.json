@@ -1,0 +1,72 @@
+{
+  "name": "@konomanoasa/tree-sitter-c",
+  "version": "0.1.0",
+  "description": "Tree-sitter grammar for C.",
+  "license": "MIT",
+  "repository": "git+https://github.com/konomanoasa/tree-sitter-c.git",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./bindings/node/index.d.ts",
+      "default": "./bindings/node/index.js"
+    }
+  },
+  "files": [
+    "PARSING_POLICY.md",
+    "Cargo.toml",
+    "binding.gyp",
+    "bindings/node/*.cc",
+    "bindings/node/*.js",
+    "bindings/node/*.ts",
+    "bindings/python/*.c",
+    "bindings/python/*.py",
+    "bindings/python/*.pyi",
+    "bindings/python/py.typed",
+    "bindings/rust/*.rs",
+    "grammar.js",
+    "pyproject.toml",
+    "queries/*.scm",
+    "scripts/tree-sitter.js",
+    "setup.py",
+    "src/*.c",
+    "src/*.h",
+    "src/*.json",
+    "src/tree_sitter/*.h",
+    "test/bindings.test.rs",
+    "tree-sitter.json"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "node-gyp rebuild && node-gyp configure -- -f compile_commands_json",
+    "build:parser": "npm run tree-sitter -- build-all",
+    "check": "biome check . && tsc",
+    "check:queries": "npm run tree-sitter -- check-queries",
+    "format": "biome format --write .",
+    "generate": "npm run tree-sitter -- generate-all",
+    "install": "node-gyp-build",
+    "test": "npm run tree-sitter -- test-corpus --rebuild && node --test --test-concurrency=1 test/bindings.test.js test/build.test.js test/highlight.test.js test/incremental.test.js test/parser.test.js && node scripts/check-c.js --test",
+    "test:fuzz": "npm run tree-sitter -- fuzz-all --iterations 100 --edits 5",
+    "test:sanitize": "node scripts/check-c.js --sanitize",
+    "tree-sitter": "node scripts/tree-sitter.js"
+  },
+  "dependencies": {
+    "node-addon-api": "8.9.2",
+    "node-gyp-build": "4.8.4"
+  },
+  "peerDependencies": {
+    "tree-sitter": "0.25.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@types/node": "26.6.11",
+    "node-gyp": "13.1.0",
+    "tree-sitter-cli": "0.27.2",
+    "typescript": "7.0.2"
+  },
+  "allowScripts": {
+    "tree-sitter": true,
+    "tree-sitter-cli": true
+  }
+}

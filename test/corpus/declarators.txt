@@ -1,0 +1,165 @@
+==================
+Parentheses distinguish a pointer result from a pointer to a function
+==================
+int *f(int), (*g)(int);
+
+---
+
+(translation_unit
+  (external_declaration
+    (declaration
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarators: (init_declarator_list
+        (init_declarator
+          declarator: (declarator
+            (pointer)
+            (direct_declarator
+              (direct_declarator
+                (identifier))
+              parameters: (parameter_type_list
+                (parameter_list
+                  (parameter_declaration
+                    specifiers: (declaration_specifiers
+                      (type_specifier))))))))
+        (init_declarator
+          declarator: (declarator
+            (direct_declarator
+              (direct_declarator
+                (declarator
+                  (pointer)
+                  (direct_declarator
+                    (identifier))))
+              parameters: (parameter_type_list
+                (parameter_list
+                  (parameter_declaration
+                    specifiers: (declaration_specifiers
+                      (type_specifier))))))))))))
+
+==================
+Atomic qualifier and atomic type specifier have distinct owners
+==================
+_Atomic int a; _Atomic(int) b;
+
+---
+
+(translation_unit
+  (external_declaration
+    (declaration
+      specifiers: (declaration_specifiers
+        (type_qualifier)
+        (type_specifier))
+      declarators: (init_declarator_list
+        (init_declarator
+          declarator: (declarator
+            (direct_declarator
+              (identifier)))))))
+  (external_declaration
+    (declaration
+      specifiers: (declaration_specifiers
+        (type_specifier
+          (atomic_type_specifier
+            (type_name
+              (specifier_qualifier_list
+                (type_specifier))))))
+      declarators: (init_declarator_list
+        (init_declarator
+          declarator: (declarator
+            (direct_declarator
+              (identifier))))))))
+
+==================
+An array bound and a designated initializer own their separate subscripts
+==================
+int a[3] = { [1] = 2 };
+
+---
+
+(translation_unit
+  (external_declaration
+    (declaration
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarators: (init_declarator_list
+        (init_declarator
+          declarator: (declarator
+            (direct_declarator
+              (direct_declarator
+                (identifier))
+              (primary_expression
+                (integer_constant (integer_digits)))))
+          initializer: (initializer
+            (initializer_list
+              (designation
+                (designator_list
+                  (designator
+                    (constant_expression
+                      (primary_expression
+                        (integer_constant (integer_digits)))))))
+              (initializer
+                (primary_expression
+                  (integer_constant (integer_digits)))))))))))
+
+==================
+A structure holds named and unnamed bit fields
+==================
+struct S { unsigned b:3; int :0; };
+
+---
+
+(translation_unit
+  (external_declaration
+    (declaration
+      specifiers: (declaration_specifiers
+        (type_specifier
+          (struct_or_union_specifier
+            tag: (identifier)
+            (struct_declaration_list
+              (struct_declaration
+                (specifier_qualifier_list
+                  (type_specifier))
+                (struct_declarator_list
+                  (struct_declarator
+                    (declarator
+                      (direct_declarator
+                        (identifier)))
+                    width: (constant_expression
+                      (primary_expression
+                        (integer_constant (integer_digits)))))))
+              (struct_declaration
+                (specifier_qualifier_list
+                  (type_specifier))
+                (struct_declarator_list
+                  (struct_declarator
+                    width: (constant_expression
+                      (primary_expression
+                        (integer_constant (integer_digits))))))))))))))
+
+==================
+A C17 variadic prototype requires a fixed parameter before the ellipsis
+:error
+==================
+int log_values(...);
+---
+
+==================
+An atomic type retains the control line and pragma before its type name
+==================
+_Atomic
+#define N 1
+_Pragma("note") (int) x;
+---
+(translation_unit (external_declaration (declaration
+  specifiers: (declaration_specifiers (type_specifier (atomic_type_specifier
+    (control_line name: (identifier) replacement: (replacement_list (preprocessing_token (pp_number))))
+    (pragma_operator (string_literal (string_content)))
+    (type_name (specifier_qualifier_list (type_specifier))))))
+  declarators: (init_declarator_list (init_declarator
+    declarator: (declarator (direct_declarator (identifier))))))))
+
+==================
+An atomic keyword followed by a left parenthesis cannot qualify a pointer
+:error
+==================
+int * _Atomic (x);
+---

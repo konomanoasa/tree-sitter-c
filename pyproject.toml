@@ -1,0 +1,74 @@
+[project]
+name = "konomanoasa-tree-sitter-c"
+version = "0.1.0"
+description = "Tree-sitter grammar for C."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.13"
+
+[project.urls]
+Repository = "https://github.com/konomanoasa/tree-sitter-c"
+
+[dependency-groups]
+dev = [
+    "poethepoet==0.49.0",
+    "ruff==0.17.6",
+    "setuptools==84.2.1",
+    "tree-sitter==0.27.0",
+    "twine==7.0.0",
+    "ty==0.0.112",
+]
+
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+include-package-data = false
+packages = ["tree_sitter_c", "tree_sitter_c.queries"]
+
+[tool.setuptools.package-dir]
+tree_sitter_c = "bindings/python"
+"tree_sitter_c.queries" = "queries"
+
+[tool.setuptools.package-data]
+tree_sitter_c = ["*.pyi", "py.typed"]
+"tree_sitter_c.queries" = ["*.scm"]
+
+[tool.poe]
+executor.type = "simple"
+
+[tool.poe.tasks]
+build = "uv build --no-sources"
+check = [
+    { cmd = "ruff check setup.py bindings/python test/bindings.test.py" },
+    { cmd = "ty check setup.py bindings/python test/bindings.test.py" },
+    { cmd = "ruff format --check setup.py bindings/python test/bindings.test.py" },
+]
+format = "ruff format setup.py bindings/python test/bindings.test.py"
+test = "python test/bindings.test.py"
+
+[tool.ruff]
+indent-width = 4
+line-length = 80
+
+[tool.ruff.format]
+indent-style = "space"
+skip-magic-trailing-comma = true
+
+[tool.ruff.lint.isort]
+split-on-trailing-comma = false
+
+[tool.uv]
+cache-keys = [
+    { file = "LICENSE" },
+    { file = "README.md" },
+    { file = "bindings/python/*" },
+    { file = "pyproject.toml" },
+    { file = "queries/*.scm" },
+    { file = "setup.py" },
+    { file = "src/*.c" },
+    { file = "src/*.h" },
+    { file = "src/tree_sitter/*.h" },
+]

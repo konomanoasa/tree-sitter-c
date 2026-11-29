@@ -1,0 +1,88 @@
+==================
+A block preserves shared spellings and distinguishes definite declarations and casts
+==================
+void f() { T *p; (T) *p; T x; (T)x; }
+---
+
+(translation_unit
+  (external_declaration
+    (function_definition
+      specifiers: (declaration_specifiers (type_specifier))
+      declarator: (declarator (direct_declarator (direct_declarator (identifier))))
+      body: (compound_statement
+        (declaration_or_expression_statement
+          (declaration_or_expression (identifier) (declarator_or_expression (identifier))))
+        (expression_statement
+          (cast_or_expression (type_or_expression (identifier))
+            operand: (primary_expression (identifier))))
+        (declaration
+          specifiers: (declaration_specifiers (type_specifier (typedef_name (identifier))))
+          declarators: (init_declarator_list (init_declarator declarator: (declarator (direct_declarator (identifier))))))
+        (expression_statement
+          (cast_expression type: (type_name (specifier_qualifier_list (type_specifier (typedef_name (identifier)))))
+            operand: (primary_expression (identifier))))))))
+
+==================
+Type-taking macro spellings retain definite types and unresolved names
+==================
+int f() { return va_arg(ap, int) + alignof(T) + offsetof(struct S, a[2].x); }
+---
+
+(translation_unit
+  (external_declaration
+    (function_definition
+      specifiers: (declaration_specifiers (type_specifier))
+      declarator: (declarator (direct_declarator (direct_declarator (identifier))))
+      body: (compound_statement
+        (jump_statement
+          value: (additive_expression
+            left: (additive_expression
+              left: (postfix_expression
+                base: (primary_expression (identifier))
+                arguments: (argument_expression_list
+                  (primary_expression (identifier))
+                  (type_name (specifier_qualifier_list (type_specifier)))))
+              right: (postfix_expression
+                base: (primary_expression (identifier))
+                arguments: (argument_expression_list (type_or_expression (identifier)))))
+            right: (postfix_expression
+              base: (primary_expression (identifier))
+              arguments: (argument_expression_list
+                (type_name (specifier_qualifier_list (type_specifier (struct_or_union_specifier tag: (identifier)))))
+                (member_designator
+                  member: (identifier)
+                  index: (primary_expression (integer_constant (integer_digits)))
+                  member: (identifier))))))))))
+
+==================
+Each conditional sizeof operand keeps the readings allowed on its own branch
+==================
+int n = sizeof(
+#if A
+int
+#elif B
+T
+#else
+1 + 2
+#endif
+);
+---
+
+(translation_unit
+  (external_declaration
+    (declaration
+      specifiers: (declaration_specifiers (type_specifier))
+      declarators: (init_declarator_list
+        (init_declarator
+          declarator: (declarator (direct_declarator (identifier)))
+          initializer: (initializer
+            (unary_expression
+              argument: (if_section
+                (if_group condition: (pp_tokens (preprocessing_token (identifier)))
+                  (type_name (specifier_qualifier_list (type_specifier))))
+                (elif_group condition: (pp_tokens (preprocessing_token (identifier)))
+                  (type_or_expression (identifier)))
+                (else_group
+                  (additive_expression left: (primary_expression (integer_constant (integer_digits)))
+                    right: (primary_expression (integer_constant (integer_digits)))))
+                (endif_line)))))))))

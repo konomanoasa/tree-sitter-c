@@ -1,0 +1,227 @@
+==================
+An else belongs to the nearest unmatched if
+==================
+int f(){if(a) if(b) return 1; else return 2;}
+
+---
+
+(translation_unit
+  (external_declaration
+    (function_definition
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarator: (declarator
+        (direct_declarator
+          (direct_declarator
+            (identifier))))
+      body: (compound_statement
+        (selection_statement
+          condition: (primary_expression
+            (identifier))
+          consequence: (selection_statement
+            condition: (primary_expression
+              (identifier))
+            consequence: (jump_statement
+              value: (primary_expression
+                (integer_constant (integer_digits))))
+            alternative: (jump_statement
+              value: (primary_expression
+                (integer_constant (integer_digits))))))))))
+
+==================
+A conditional subordinate statement owns its branches before the outer else
+==================
+void f(int a){if(a)
+#if V
+;
+#else
+return;
+#endif
+else ;}
+
+---
+
+(translation_unit
+  (external_declaration
+    (function_definition
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarator: (declarator
+        (direct_declarator
+          (direct_declarator
+            (identifier))
+          parameters: (parameter_type_list
+            (parameter_list
+              (parameter_declaration
+                specifiers: (declaration_specifiers
+                  (type_specifier))
+                declarator: (declarator
+                  (direct_declarator
+                    (identifier))))))))
+      body: (compound_statement
+        (selection_statement
+          condition: (primary_expression
+            (identifier))
+          consequence: (if_section
+            (if_group
+              condition: (pp_tokens
+                (preprocessing_token
+                  (identifier)))
+              (expression_statement))
+            (else_group
+              (jump_statement))
+            (endif_line))
+          alternative: (expression_statement))))))
+
+==================
+An identifier-list definition owns its parameter declarations and body
+==================
+int f(a) int a; { return a; }
+
+---
+
+(translation_unit
+  (external_declaration
+    (function_definition
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarator: (declarator
+        (direct_declarator
+          (direct_declarator
+            (identifier))
+          parameters: (parameter_identifiers
+            (identifier))))
+      declarations: (declaration_list
+        (declaration
+          specifiers: (declaration_specifiers
+            (type_specifier))
+          declarators: (init_declarator_list
+            (init_declarator
+              declarator: (declarator
+                (direct_declarator
+                  (identifier)))))))
+      body: (compound_statement
+        (jump_statement
+          value: (primary_expression
+            (identifier)))))))
+
+==================
+A for declaration owns its terminator and the loop owns its condition and update
+==================
+void f(){for(int i=0;i;i++) continue;}
+
+---
+
+(translation_unit
+  (external_declaration
+    (function_definition
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarator: (declarator
+        (direct_declarator
+          (direct_declarator
+            (identifier))))
+      body: (compound_statement
+        (iteration_statement
+          initializer: (declaration
+            specifiers: (declaration_specifiers
+              (type_specifier))
+            declarators: (init_declarator_list
+              (init_declarator
+                declarator: (declarator
+                  (direct_declarator
+                    (identifier)))
+                initializer: (initializer
+                  (primary_expression
+                    (integer_constant (integer_digits)))))))
+          condition: (primary_expression
+            (identifier))
+          update: (postfix_expression
+            base: (primary_expression
+              (identifier)))
+          body: (jump_statement))))))
+
+==================
+Switch and case retain the constant and the statements for each label
+==================
+int f(){switch(x){case 1: break; default: return 2;}}
+
+---
+
+(translation_unit
+  (external_declaration
+    (function_definition
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarator: (declarator
+        (direct_declarator
+          (direct_declarator
+            (identifier))))
+      body: (compound_statement
+        (selection_statement
+          condition: (primary_expression
+            (identifier))
+          body: (compound_statement
+            (labeled_statement
+              label: (constant_expression
+                (primary_expression
+                  (integer_constant (integer_digits))))
+              body: (jump_statement))
+            (labeled_statement
+              body: (jump_statement
+                value: (primary_expression
+                  (integer_constant (integer_digits)))))))))))
+
+==================
+A post-tested loop contains a goto and an identifier label
+==================
+void f(){do { goto done; } while(x); done: ;}
+
+---
+
+(translation_unit
+  (external_declaration
+    (function_definition
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarator: (declarator
+        (direct_declarator
+          (direct_declarator
+            (identifier))))
+      body: (compound_statement
+        (iteration_statement
+          body: (compound_statement
+            (jump_statement
+              label: (identifier)))
+          condition: (primary_expression
+            (identifier)))
+        (labeled_statement
+          label: (identifier)
+          body: (expression_statement))))))
+
+==================
+A control line after an unmatched if belongs to the enclosing do loop
+==================
+void f(){do if(a);
+#pragma once
+while(x);}
+---
+(translation_unit
+  (external_declaration
+    (function_definition
+      specifiers: (declaration_specifiers (type_specifier))
+      declarator: (declarator (direct_declarator (direct_declarator (identifier))))
+      body: (compound_statement
+        (iteration_statement
+          body: (selection_statement
+            condition: (primary_expression (identifier))
+            consequence: (expression_statement))
+          (control_line (pp_tokens (preprocessing_token (identifier))))
+          condition: (primary_expression (identifier)))))))
+
+==================
+A label cannot directly label a declaration in C17
+:error
+==================
+void f(){ label: int x; }
+---

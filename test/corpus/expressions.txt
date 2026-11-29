@@ -1,0 +1,117 @@
+==================
+Multiplication binds within addition and assignments associate right
+==================
+int a = b = c = d + e * f;
+
+---
+
+(translation_unit
+  (external_declaration
+    (declaration
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarators: (init_declarator_list
+        (init_declarator
+          declarator: (declarator
+            (direct_declarator
+              (identifier)))
+          initializer: (initializer
+            (assignment_expression
+              left: (primary_expression
+                (identifier))
+              right: (assignment_expression
+                left: (primary_expression
+                  (identifier))
+                right: (additive_expression
+                  left: (primary_expression
+                    (identifier))
+                  right: (multiplicative_expression
+                    left: (primary_expression
+                      (identifier))
+                    right: (primary_expression
+                      (identifier))))))))))))
+
+==================
+Generic selection retains its compound literal and both associations
+==================
+_Static_assert(_Generic((int){2}, int: 1, default: 0), "type");
+
+---
+
+(translation_unit
+  (external_declaration
+    (declaration
+      (static_assert_declaration
+        (constant_expression
+          (primary_expression
+            (generic_selection
+              control: (postfix_expression
+                type: (type_name
+                  (specifier_qualifier_list
+                    (type_specifier)))
+                initializer: (initializer_list
+                  (initializer
+                    (primary_expression
+                      (integer_constant (integer_digits))))))
+              (generic_assoc_list
+                (generic_association
+                  type: (type_name
+                    (specifier_qualifier_list
+                      (type_specifier)))
+                  value: (primary_expression
+                    (integer_constant (integer_digits))))
+                (generic_association
+                  value: (primary_expression
+                    (integer_constant (integer_digits))))))))
+        (string_literal (string_content))))))
+
+==================
+Adjacent literals keep separate source tokens
+==================
+char *s = u8"a\n" "b";
+
+---
+
+(translation_unit
+  (external_declaration
+    (declaration
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarators: (init_declarator_list
+        (init_declarator
+          declarator: (declarator
+            (pointer)
+            (direct_declarator
+              (identifier)))
+          initializer: (initializer
+            (primary_expression
+              (string_literal (encoding_prefix) (string_content) (escape_sequence))
+              (string_literal (string_content)))))))))
+
+==================
+A GNU statement expression is outside C17
+:error
+==================
+int x = ({ 1; });
+---
+
+==================
+A macro candidate keeps a numeric expression, a type token and an empty final argument
+==================
+int f() { return F(0x1.fp-2L + 077ULL, int,); }
+---
+
+(translation_unit
+  (external_declaration (function_definition
+    specifiers: (declaration_specifiers (type_specifier))
+    declarator: (declarator (direct_declarator (direct_declarator (identifier))))
+    body: (compound_statement (jump_statement value: (macro_invocation_candidate
+      name: (identifier)
+      arguments: (macro_argument_list
+        (macro_argument (additive_expression
+          left: (primary_expression (floating_constant
+            (base_prefix) (significand (significand_digits) (decimal_point) (significand_digits))
+            (exponent (exponent_marker) (exponent_sign) (exponent_digits))
+            (floating_suffix)))
+          right: (primary_expression (integer_constant (integer_digits) (integer_suffix)))))
+        (macro_argument (identifier)))))))))

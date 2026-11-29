@@ -1,0 +1,55 @@
+==================
+An integer declaration owns its specifiers and declarator list
+==================
+
+int x;
+
+---
+
+(translation_unit
+  (external_declaration
+    (declaration
+      specifiers: (declaration_specifiers (type_specifier))
+      declarators: (init_declarator_list
+        (init_declarator declarator: (declarator (direct_declarator (identifier))))))))
+
+==================
+A leading BOM and a spliced keyword retain physical UTF-8 ranges
+:cst
+==================
+﻿in\
+t あ;
+---
+0:3 - 1:6   translation_unit
+0:3 - 1:6     external_declaration
+0:3 - 1:6       declaration
+0:3 - 1:1         specifiers: declaration_specifiers
+0:3 - 1:1           type_specifier
+0:3 - 1:1             "int"
+1:2 - 1:5         declarators: init_declarator_list
+1:2 - 1:5           init_declarator
+1:2 - 1:5             declarator: declarator
+1:2 - 1:5               direct_declarator
+1:2 - 1:5                 identifier `あ`
+1:5 - 1:6         ";"
+
+==================
+Binary integer prefixes belong to later C versions
+:error
+==================
+int x = 0b110;
+---
+
+==================
+C17 brace initialization requires an initializer
+:error
+==================
+int x = {};
+---
+
+==================
+C17 static assertions require a message
+:error
+==================
+_Static_assert(1);
+---
