@@ -40,7 +40,7 @@ test("an old-style function definition does not color parameters of its return t
   assert.equal(names.includes("U"), false);
 });
 
-test("each significand leaf has a numeric capture and a macro replacement keeps one pp-number capture", () => {
+test("floating significands have the same leaf captures inside and outside a macro", () => {
   const root = createParser().parse(
     "#define N 1.25\ndouble x=1\\\n.25;",
   ).rootNode;
@@ -53,7 +53,9 @@ test("each significand leaf has a numeric capture and a macro replacement keeps 
     .filter(({ name }) => name === "number" || name === "number.float")
     .map(({ name, node }) => [name, node.type, node.text]);
   assert.deepEqual(numbers, [
-    ["number", "pp_number", "1.25"],
+    ["number.float", "significand_digits", "1"],
+    ["number.float", "decimal_point", "."],
+    ["number.float", "significand_digits", "25"],
     ["number.float", "significand_digits", "1"],
     ["number.float", "line_splice", "\\\n"],
     ["number.float", "decimal_point", "."],
@@ -62,6 +64,18 @@ test("each significand leaf has a numeric capture and a macro replacement keeps 
 });
 
 const samples = [
+  {
+    name: "only recognized stringification and paste operators receive operator captures",
+    checkFrom: "#x",
+    spans: [
+      ["#define F(x) "],
+      ["#", "operator"],
+      ["x", "variable.parameter"],
+      [" #y "],
+      ["##", "operator"],
+      [" abc ##"],
+    ],
+  },
   {
     name: "number parts keep their numeric captures and only a sign outside a literal is an operator",
     checkFrom: "F(",

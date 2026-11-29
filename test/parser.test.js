@@ -10,6 +10,245 @@ function conditionalSource(depth) {
   );
 }
 
+test("replacement candidates keep C fields and end at real source boundaries", () => {
+  const parser = createParser();
+  for (const { replacement, type, fields } of [
+    {
+      replacement: "(1.25 * (x))",
+      type: "multiplicative_expression",
+      fields: { left: "1.25", right: "(x)" },
+    },
+    {
+      replacement: "((a)*(b))",
+      type: "cast_or_expression",
+      fields: { operator: "*", operand: "(b)" },
+    },
+    {
+      replacement: "T *p",
+      type: "declaration_or_expression",
+      fields: { operator: "*" },
+    },
+    {
+      replacement: "do { use(x); } while (0)",
+      type: "iteration_statement_fragment",
+      fields: { body: "{ use(x); }", condition: "0" },
+    },
+    {
+      replacement: "do { use(x); } while (0);",
+      type: "iteration_statement",
+      fields: { body: "{ use(x); }", condition: "0" },
+    },
+    {
+      replacement: "for (int i=0; i<n; ++i)",
+      type: "iteration_statement_fragment",
+      fields: { initializer: "int i=0;", condition: "i<n", update: "++i" },
+    },
+    {
+      replacement: "} if (x) return",
+      type: "selection_statement_fragment",
+      fields: { condition: "x", consequence: "return" },
+    },
+    {
+      replacement: "case 1: return x",
+      type: "labeled_statement_fragment",
+      fields: { label: "1", body: "return x" },
+    },
+    {
+      replacement: "i++; return x",
+      type: "jump_statement_fragment",
+      fields: { value: "x" },
+    },
+    {
+      replacement: "unsigned n : 3",
+      type: "struct_declarator",
+      fields: { width: "3" },
+    },
+    { replacement: "T : 3;", type: "label_or_bit_field", fields: {} },
+    { replacement: "int *", type: "type_name", fields: {} },
+    {
+      replacement: "int value = 2",
+      type: "declaration_fragment",
+      fields: { declarators: "value = 2" },
+    },
+    {
+      replacement: "int name(T,U) { return 1; }",
+      type: "function_definition",
+      fields: { body: "{ return 1; }", declarator: "name(T,U)" },
+    },
+    { replacement: "{ .x = 2 }", type: "initializer_list", fields: {} },
+    {
+      replacement: "prefix ## (1+x)",
+      type: "additive_expression",
+      fields: { left: "1", right: "x" },
+    },
+  ]) {
+    const root = parser.parse(
+      `#define M(x) ${replacement}\nint after;\n`,
+    ).rootNode;
+    assert.equal(root.hasError, false, replacement);
+    const list = root.firstNamedChild?.childForFieldName("replacement");
+    assert.ok(list, replacement);
+    assert.equal(list.text, replacement);
+    const [node] = list.descendantsOfType(type);
+    assert.ok(node, replacement);
+    for (const [field, spelling] of Object.entries(fields))
+      assert.equal(node.childForFieldName(field)?.text, spelling, replacement);
+    if (type === "function_definition")
+      assert.equal(
+        node.descendantsOfType("parameter_identifiers")[0]?.text,
+        "T,U",
+      );
+    assert.equal(root.lastNamedChild?.text, "int after;");
+  }
+});
+
+test("stringification matches complete logical parameter names and paste operators retain their own ranges", () => {
+  const parser = createParser();
+  const long = "abc".repeat(600);
+  for (const { definition, names, pastes } of [
+    { definition: "F(x) #x #y #x", names: ["x", "x"], pastes: [] },
+    {
+      definition: "F(if, ...) %:if ??=__VA_ARGS__ #other",
+      names: ["if", "__VA_ARGS__"],
+      pastes: [],
+    },
+    { definition: "F(x) #__VA_ARGS__ # /*x*/ x", names: ["x"], pastes: [] },
+    { definition: "F(α) #\\u03B1", names: ["\\u03B1"], pastes: [] },
+    { definition: "F(\\u03B1) #α", names: ["α"], pastes: [] },
+    {
+      definition: `F(${long}z) #${long}a #${long}z`,
+      names: [`${long}z`],
+      pastes: [],
+    },
+    { definition: "F(ab) #a??/\nb", names: ["a??/\nb"], pastes: [] },
+    {
+      definition: "F(a,b) ## a ## b %:%: a ##",
+      names: [],
+      pastes: ["##", "%:%:"],
+    },
+    { definition: "F a ## b #x", names: [], pastes: ["##"] },
+    { definition: 'F(x) "#x ##" /* #x */ #x', names: ["x"], pastes: [] },
+  ]) {
+    const root = parser.parse(`#define ${definition}\n`).rootNode;
+    assert.equal(root.hasError, false, definition);
+    assert.deepEqual(
+      root
+        .descendantsOfType("stringification")
+        .map((node) => node.childForFieldName("parameter")?.text),
+      names,
+      definition,
+    );
+    assert.deepEqual(
+      root.descendantsOfType("token_paste_operator").map((node) => node.text),
+      pastes,
+      definition,
+    );
+  }
+});
+
+test("a long mixed replacement can match every occurrence of its saved parameter", () => {
+  const source = `#define F(x) ${"#x #y ".repeat(4200)}\n`;
+  const root = createParser().parse(source).rootNode;
+  assert.equal(root.hasError, false);
+  const matches = root.descendantsOfType("stringification");
+  assert.equal(matches.length, 4200);
+  assert.equal(matches.at(-1)?.startIndex, source.lastIndexOf("#x"));
+});
+
+test("crossed delimiters, invalid preprocessing numbers and a resumed fragment retain source order", () => {
+  const root = createParser().parse(
+    "#define F ([)] 1e+ } return 2\nint next;\n",
+  ).rootNode;
+  const replacement = root.firstNamedChild?.childForFieldName("replacement");
+  assert.equal(root.hasError, false);
+  assert.deepEqual(
+    replacement?.namedChildren.map((node) => [node.type, node.text]),
+    [
+      ["preprocessing_token", "("],
+      ["preprocessing_token", "["],
+      ["preprocessing_token", ")"],
+      ["preprocessing_token", "]"],
+      ["preprocessing_token", "1e+"],
+      ["preprocessing_token", "}"],
+      ["jump_statement_fragment", "return 2"],
+    ],
+  );
+  assert.equal(replacement?.descendantsOfType("pp_number")[0].childCount, 0);
+  assert.equal(root.lastNamedChild?.text, "int next;");
+});
+
+test("preprocessor conditions retain precedence, source operands and unexpanded tokens", () => {
+  const parser = createParser();
+  const root = parser.parse(
+    "#if defined X || CHECK(A, B) && N > 0x1UL\n#elif defined(defined) OP B\n#endif\n",
+  ).rootNode;
+  assert.equal(root.hasError, false);
+  const [or] = root.descendantsOfType("logical_or_expression");
+  assert.equal(or.childForFieldName("left")?.text, "defined X");
+  const and = or.childForFieldName("right");
+  assert.ok(and);
+  assert.equal(and.type, "logical_and_expression");
+  assert.equal(
+    and.childForFieldName("left")?.type,
+    "macro_invocation_candidate",
+  );
+  assert.equal(and.childForFieldName("right")?.type, "relational_expression");
+  const [number] = root.descendantsOfType("pp_number");
+  assert.equal(number.childForFieldName("constant")?.text, "0x1UL");
+  const [elif] = root.descendantsOfType("elif_group");
+  assert.deepEqual(
+    elif
+      .childForFieldName("condition")
+      ?.namedChildren.map((node) => [node.type, node.text]),
+    [
+      ["defined_expression", "defined(defined)"],
+      ["preprocessing_token", "OP"],
+      ["preprocessing_token", "B"],
+    ],
+  );
+});
+
+test("line numbers and standard pragmas require the entire directly written form", () => {
+  const parser = createParser();
+  const line = (s) => parser.parse(`#${s}\n`).rootNode.namedChildren[0];
+  const direct = line('line 008 "file.c"');
+  assert.equal(direct.childForFieldName("line_number")?.text, "008");
+  assert.equal(direct.childForFieldName("file_name")?.text, '"file.c"');
+  assert.equal(line("line 123").childForFieldName("line_number")?.text, "123");
+  for (const source of [
+    "line 0x10",
+    'line 7 L"file.c"',
+    "line 1 FILE",
+    "line N",
+    'line 1 "x" tail',
+  ]) {
+    const node = line(source);
+    assert.equal(node.hasError, false, source);
+    assert.equal(node.childForFieldName("line_number"), null, source);
+    assert.equal(node.lastNamedChild?.type, "pp_tokens", source);
+  }
+  for (const option of ["FP_CONTRACT", "FENV_ACCESS", "CX_LIMITED_RANGE"])
+    for (const setting of ["ON", "OFF", "DEFAULT"]) {
+      const pragma = line(`pragma STDC ${option} ${setting}`).lastNamedChild;
+      assert.ok(pragma);
+      assert.equal(pragma.type, "stdc_pragma");
+      assert.equal(pragma.childForFieldName("name")?.text, option);
+      assert.equal(pragma.childForFieldName("setting")?.text, setting);
+    }
+  for (const tail of [
+    "STDC",
+    "STDC FENV_ACCESS",
+    "STDC OTHER ON",
+    "STDC FP_CONTRACT ON extra",
+    "once",
+  ])
+    assert.equal(
+      line(`pragma ${tail}`).lastNamedChild?.type,
+      "pp_tokens",
+      tail,
+    );
+});
+
 const deepestLimit = 512;
 
 test("C17 numbers retain their prefix, significand, exponent and suffix within a single preprocessing token", () => {

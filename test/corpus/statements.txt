@@ -65,8 +65,7 @@ else ;}
           consequence: (if_section
             (if_group
               condition: (pp_tokens
-                (preprocessing_token
-                  (identifier)))
+                (identifier))
               (expression_statement))
             (else_group
               (jump_statement))

@@ -78,9 +78,9 @@ T
           initializer: (initializer
             (unary_expression
               argument: (if_section
-                (if_group condition: (pp_tokens (preprocessing_token (identifier)))
+                (if_group condition: (pp_tokens (identifier))
                   (type_name (specifier_qualifier_list (type_specifier))))
-                (elif_group condition: (pp_tokens (preprocessing_token (identifier)))
+                (elif_group condition: (pp_tokens (identifier))
                   (type_or_expression (identifier)))
                 (else_group
                   (additive_expression left: (primary_expression (integer_constant (integer_digits)))

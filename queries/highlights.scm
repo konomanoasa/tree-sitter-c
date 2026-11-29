@@ -1,6 +1,7 @@
 (comment) @comment
 
-(pp_number) @number
+(pp_number
+  !constant) @number
 
 (integer_constant
   [
@@ -51,6 +52,15 @@
 (escape_sequence) @string.escape
 
 (header_name) @string
+
+(defined_expression
+  "defined" @keyword.operator
+  name: (identifier) @constant.macro)
+
+(stdc_pragma
+  "STDC" @keyword.directive
+  name: (identifier) @keyword.directive
+  setting: (identifier) @constant)
 
 [
   "("
@@ -161,11 +171,10 @@
     "=" @operator)
 ]
 
-(preprocessing_token
-  [
-    "#"
-    "##"
-  ] @operator)
+(token_paste_operator) @operator
+
+(stringification
+  parameter: (identifier) @variable.parameter)
 
 [
   (primary_expression

@@ -43,6 +43,39 @@ const nestedBranches = "#if BODY\n#if META\n#pragma n\n#endif\n".repeat(70);
 
 const histories = [
   {
+    name: "edits to formal parameters and delimiters change only the corresponding replacement readings",
+    source: "#define F(x) #x #y #x\n#define LOOP } if (a) return\nint after;\n",
+    edits: [
+      { from: "F(x)", to: "F(y)", error: false },
+      { from: "#x #y #x", to: "#y ## x #y", error: false },
+      { from: "F(y)", to: "F (y)", error: false },
+      { from: "F (y)", to: "F(y, ...)", error: false },
+      { from: "#y ## x", to: "#__VA_ARGS__ ## x", error: false },
+      {
+        from: "} if (a) return",
+        to: "do { if (a) return; } while (0)",
+        error: false,
+      },
+      { from: "(0)", to: "(0);", error: false },
+      { from: "{ if", to: "if", error: false },
+      { from: "do if", to: "do { if", error: false },
+    ],
+  },
+  {
+    name: "edits switch directive operands between direct syntax and preprocessing tokens",
+    source:
+      '#if defined(X) && N > 1e+\n#line 008 "x.c"\n#pragma STDC FENV_ACCESS ON\n#endif\n',
+    edits: [
+      { from: "1e+", to: "1e+2", error: false },
+      { from: "defined(X)", to: "defined X", error: false },
+      { from: "&&", to: "OP", error: false },
+      { from: "008", to: "NUMBER", error: false },
+      { from: "NUMBER", to: "001", error: false },
+      { from: "ON\n", to: "ON extra\n", error: false },
+      { from: "ON extra", to: "DEFAULT", error: false },
+    ],
+  },
+  {
     name: "editing separators, nested parentheses and closing delimiters switches between calls and macro candidates",
     source: "int f(){return F(a, b);} int after;",
     edits: [

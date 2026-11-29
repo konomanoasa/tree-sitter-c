@@ -151,7 +151,7 @@ _Pragma("note") (int) x;
 ---
 (translation_unit (external_declaration (declaration
   specifiers: (declaration_specifiers (type_specifier (atomic_type_specifier
-    (control_line name: (identifier) replacement: (replacement_list (preprocessing_token (pp_number))))
+    (control_line name: (identifier) replacement: (replacement_list (primary_expression (pp_number constant: (integer_constant (integer_digits))))))
     (pragma_operator (string_literal (string_content)))
     (type_name (specifier_qualifier_list (type_specifier))))))
   declarators: (init_declarator_list (init_declarator
