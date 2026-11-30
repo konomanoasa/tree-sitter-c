@@ -240,7 +240,6 @@ function listConflicts($, list) {
   for (const kind of ["if_group", "elif_group", "else_group", "if_section"]) {
     const any = $[`_any_${list}_${kind}`];
     const branch = (from, to) => $[`${listName(list, from, to)}_${kind}`];
-    // Both parses may still be viable when the checked and unchecked branches end.
     for (const state of states) {
       const same = branch(state, state);
       if (kind === "if_group" && specifier) {
@@ -551,14 +550,14 @@ function typeDependentRules() {
         seq(
           optional($.pointer),
           group($, $._parameter_declarator_group),
-          repeat($._declarator_suffix),
+          repeat($._named_or_abstract_suffix),
         ),
       ),
     _parameter_declarator_group: ($) =>
       parens(
         $,
         choice(
-          seq($.identifier, repeat($._declarator_suffix)),
+          seq($.identifier, repeat($._named_or_abstract_suffix)),
           $.named_or_abstract_declarator,
         ),
       ),
@@ -593,12 +592,15 @@ function quotedLiteral($, quote, opening, content, prefix = true) {
 }
 
 function macroCandidate($, start) {
-  return seq(
-    field("name", $._candidate_base),
-    p($, "("),
-    start,
-    optional(field("arguments", $.macro_argument_list)),
-    alias($._candidate_close, ")"),
+  return prec.dynamic(
+    -4,
+    seq(
+      field("name", $._candidate_base),
+      p($, "("),
+      start,
+      optional(field("arguments", $.macro_argument_list)),
+      alias($._candidate_close, ")"),
+    ),
   );
 }
 
@@ -734,7 +736,6 @@ function binaryRules(preprocessing = false) {
   );
 }
 
-// An open statement ends in an if that can still take an else (C17 6.8.4.1).
 function statementRules(open) {
   const name = (base) => (open ? `_open_${base}` : base);
   const subordinate = ($, role) =>
@@ -1079,18 +1080,22 @@ export default grammar({
         seq($.direct_declarator, $._declarator_suffix),
       ),
     _declarator_suffix: ($) =>
-      choice(
-        arraySuffix($, false),
-        seq(
-          alias($._p_lparen, "("),
-          optional(field("parameters", $.parameter_type_list)),
-          p($, ")"),
+      choice(arraySuffix($, false), $._function_suffix),
+    _named_or_abstract_suffix: ($) =>
+      choice(arraySuffix($, true), $._function_suffix),
+    _function_suffix: ($) =>
+      seq(
+        choice(
+          seq(
+            alias($._p_lparen, "("),
+            optional(field("parameters", $.parameter_type_list)),
+          ),
+          seq(
+            alias($._identifier_list_open, "("),
+            field("parameters", $.parameter_identifiers),
+          ),
         ),
-        seq(
-          alias($._identifier_list_open, "("),
-          field("parameters", $.parameter_identifiers),
-          p($, ")"),
-        ),
+        p($, ")"),
       ),
     ...uncheckedListRules("parameter_identifiers", "identifier"),
     parameter_identifiers: ($) => $._any_parameter_identifiers,
@@ -1316,8 +1321,7 @@ export default grammar({
     // Keep the preprocessing reading alive through a shared prefix. A complete
     // expression or a dedicated standard macro has priority at the closing paren.
     _candidate_name: ($) => prec.dynamic(1, identifierSpelling($)),
-    macro_invocation_candidate: ($) =>
-      prec.dynamic(-4, macroCandidate($, $._candidate_start)),
+    macro_invocation_candidate: ($) => macroCandidate($, $._candidate_start),
     _external_candidate: ($) => macroCandidate($, $._external_candidate_start),
     _candidate_base: ($) => alias($._candidate_name, $.identifier),
     _candidate_expressions: ($) =>
@@ -1344,6 +1348,7 @@ export default grammar({
           $.pp_number,
           alias($._pp_constant, $.pp_number),
           $.stringification,
+          alias($._paste_operator, $.token_paste_operator),
           alias($._invalid_macro_number, $.pp_number),
           $.other_preprocessing_token,
           $.string_literal,
@@ -1603,7 +1608,6 @@ export default grammar({
           .filter(([, s]) => brackets.has(s))
           .map(([key, s]) => alias($[`_unpaired_${key}`], s)),
       ),
-    // Split the C and token-list stacks before reading their common prefix.
     _raw_region: ($) => choice($._region_start, $._member_start),
     _expression_region: ($) => choice($._region_start, $._expression_start),
     _statement_region: ($) => choice($._region_start, $._member_start),

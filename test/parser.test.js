@@ -66,6 +66,11 @@ test("replacement candidates keep C fields and end at real source boundaries", (
     { replacement: "T : 3;", type: "label_or_bit_field", fields: {} },
     { replacement: "int *", type: "type_name", fields: {} },
     {
+      replacement: "_Atomic??/\r\n(int) value",
+      type: "atomic_type_specifier",
+      fields: {},
+    },
+    {
       replacement: "int value = 2",
       type: "declaration_fragment",
       fields: { declarators: "value = 2" },
@@ -153,6 +158,23 @@ test("a long mixed replacement can match every occurrence of its saved parameter
   const matches = root.descendantsOfType("stringification");
   assert.equal(matches.length, 4200);
   assert.equal(matches.at(-1)?.startIndex, source.lastIndexOf("#x"));
+});
+
+test("replacement calls keep atomic parentheses and paste operators inside their macro arguments", () => {
+  const root = createParser().parse(
+    "#define M F(_Atomic(int), (a %:%: b), int)\n",
+  ).rootNode;
+  assert.equal(root.hasError, false);
+  const [call] = root.descendantsOfType("macro_invocation_candidate");
+  const args = call.childForFieldName("arguments")?.namedChildren;
+  assert.deepEqual(
+    args?.map((node) => node.text),
+    ["_Atomic(int)", "(a %:%: b)", "int"],
+  );
+  assert.deepEqual(
+    call.descendantsOfType("token_paste_operator").map((node) => node.text),
+    ["%:%:"],
+  );
 });
 
 test("crossed delimiters, invalid preprocessing numbers and a resumed fragment retain source order", () => {
@@ -618,6 +640,8 @@ test("type-dependent readings preserve only the ambiguity allowed by the surroun
     ["void f(){T *(p)(T);}", "declaration_or_expression", "T *(p)(T)"],
     ["void f(){if(n) T*p;}", "multiplicative_expression", "T*p"],
     ["void f(){T*p+n; T x;}", "declaration", "T x;"],
+    ["T(*x);", "declaration", "T(*x);"],
+    ["T(*x)", "macro_invocation_candidate", "T(*x)"],
     ["int v=(T)*p;", "cast_or_expression", "(T)*p"],
     ["int v=(T)(x,y);", "cast_or_expression", "(T)(x,y)"],
     ["int v=(T)x;", "cast_expression", "(T)x"],
@@ -627,6 +651,9 @@ test("type-dependent readings preserve only the ambiguity allowed by the surroun
     ["int v=_Alignof(T);", "type_name", "T"],
     ["int f(T, U);", "parameter_identifiers", "T, U"],
     ["int f(int (T));", "named_or_abstract_declarator", "(T)"],
+    ["int f(int (x[*]));", "named_or_abstract_declarator", "(x[*])"],
+    ["int f(int (x[const *]));", "declarator", "(x[const *])"],
+    ["int f(int (x)[const *]);", "declarator", "(x)[const *]"],
     ["int f(const T);", "typedef_name", "T"],
   ]) {
     const root = parser.parse(source).rootNode;

@@ -5630,6 +5630,10 @@
           "named": true
         },
         {
+          "type": "token_paste_operator",
+          "named": true
+        },
+        {
           "type": "unary_expression",
           "named": true
         }
@@ -5734,6 +5738,10 @@
         },
         {
           "type": "stringification",
+          "named": true
+        },
+        {
+          "type": "token_paste_operator",
           "named": true
         }
       ]

@@ -1007,7 +1007,7 @@
             "type": "REPEAT",
             "content": {
               "type": "SYMBOL",
-              "name": "_declarator_suffix"
+              "name": "_named_or_abstract_suffix"
             }
           }
         ]
@@ -1053,7 +1053,7 @@
                   "type": "REPEAT",
                   "content": {
                     "type": "SYMBOL",
-                    "name": "_declarator_suffix"
+                    "name": "_named_or_abstract_suffix"
                   }
                 }
               ]
@@ -3202,44 +3202,14 @@
           ]
         },
         {
-          "type": "SEQ",
-          "members": [
-            {
-              "type": "ALIAS",
-              "content": {
-                "type": "SYMBOL",
-                "name": "_p_lparen"
-              },
-              "named": false,
-              "value": "("
-            },
-            {
-              "type": "CHOICE",
-              "members": [
-                {
-                  "type": "FIELD",
-                  "name": "parameters",
-                  "content": {
-                    "type": "SYMBOL",
-                    "name": "parameter_type_list"
-                  }
-                },
-                {
-                  "type": "BLANK"
-                }
-              ]
-            },
-            {
-              "type": "ALIAS",
-              "content": {
-                "type": "SYMBOL",
-                "name": "_p_rparen"
-              },
-              "named": false,
-              "value": ")"
-            }
-          ]
-        },
+          "type": "SYMBOL",
+          "name": "_function_suffix"
+        }
+      ]
+    },
+    "_named_or_abstract_suffix": {
+      "type": "CHOICE",
+      "members": [
         {
           "type": "SEQ",
           "members": [
@@ -3247,29 +3217,191 @@
               "type": "ALIAS",
               "content": {
                 "type": "SYMBOL",
-                "name": "_identifier_list_open"
+                "name": "_p_lbracket"
               },
               "named": false,
-              "value": "("
+              "value": "["
             },
             {
-              "type": "FIELD",
-              "name": "parameters",
-              "content": {
-                "type": "SYMBOL",
-                "name": "parameter_identifiers"
-              }
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "SEQ",
+                  "members": [
+                    {
+                      "type": "CHOICE",
+                      "members": [
+                        {
+                          "type": "SYMBOL",
+                          "name": "type_qualifier_list"
+                        },
+                        {
+                          "type": "BLANK"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "CHOICE",
+                      "members": [
+                        {
+                          "type": "SYMBOL",
+                          "name": "_assignment"
+                        },
+                        {
+                          "type": "BLANK"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "SEQ",
+                  "members": [
+                    {
+                      "type": "ALIAS",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "_kw_static"
+                      },
+                      "named": false,
+                      "value": "static"
+                    },
+                    {
+                      "type": "CHOICE",
+                      "members": [
+                        {
+                          "type": "SYMBOL",
+                          "name": "type_qualifier_list"
+                        },
+                        {
+                          "type": "BLANK"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "SYMBOL",
+                      "name": "_assignment"
+                    }
+                  ]
+                },
+                {
+                  "type": "SEQ",
+                  "members": [
+                    {
+                      "type": "SYMBOL",
+                      "name": "type_qualifier_list"
+                    },
+                    {
+                      "type": "ALIAS",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "_kw_static"
+                      },
+                      "named": false,
+                      "value": "static"
+                    },
+                    {
+                      "type": "SYMBOL",
+                      "name": "_assignment"
+                    }
+                  ]
+                },
+                {
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_p_star"
+                  },
+                  "named": false,
+                  "value": "*"
+                }
+              ]
             },
             {
               "type": "ALIAS",
               "content": {
                 "type": "SYMBOL",
-                "name": "_p_rparen"
+                "name": "_p_rbracket"
               },
               "named": false,
-              "value": ")"
+              "value": "]"
             }
           ]
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_function_suffix"
+        }
+      ]
+    },
+    "_function_suffix": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_p_lparen"
+                  },
+                  "named": false,
+                  "value": "("
+                },
+                {
+                  "type": "CHOICE",
+                  "members": [
+                    {
+                      "type": "FIELD",
+                      "name": "parameters",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "parameter_type_list"
+                      }
+                    },
+                    {
+                      "type": "BLANK"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_identifier_list_open"
+                  },
+                  "named": false,
+                  "value": "("
+                },
+                {
+                  "type": "FIELD",
+                  "name": "parameters",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "parameter_identifiers"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_p_rparen"
+          },
+          "named": false,
+          "value": ")"
         }
       ]
     },
@@ -6527,69 +6659,73 @@
       }
     },
     "_external_candidate": {
-      "type": "SEQ",
-      "members": [
-        {
-          "type": "FIELD",
-          "name": "name",
-          "content": {
-            "type": "SYMBOL",
-            "name": "_candidate_base"
-          }
-        },
-        {
-          "type": "CHOICE",
-          "members": [
-            {
-              "type": "ALIAS",
-              "content": {
-                "type": "SYMBOL",
-                "name": "_p_lparen"
-              },
-              "named": false,
-              "value": "("
-            },
-            {
-              "type": "ALIAS",
-              "content": {
-                "type": "SYMBOL",
-                "name": "_identifier_list_open"
-              },
-              "named": false,
-              "value": "("
+      "type": "PREC_DYNAMIC",
+      "value": -4,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "FIELD",
+            "name": "name",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_candidate_base"
             }
-          ]
-        },
-        {
-          "type": "SYMBOL",
-          "name": "_external_candidate_start"
-        },
-        {
-          "type": "CHOICE",
-          "members": [
-            {
-              "type": "FIELD",
-              "name": "arguments",
-              "content": {
-                "type": "SYMBOL",
-                "name": "macro_argument_list"
-              }
-            },
-            {
-              "type": "BLANK"
-            }
-          ]
-        },
-        {
-          "type": "ALIAS",
-          "content": {
-            "type": "SYMBOL",
-            "name": "_candidate_close"
           },
-          "named": false,
-          "value": ")"
-        }
-      ]
+          {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "ALIAS",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "_p_lparen"
+                },
+                "named": false,
+                "value": "("
+              },
+              {
+                "type": "ALIAS",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "_identifier_list_open"
+                },
+                "named": false,
+                "value": "("
+              }
+            ]
+          },
+          {
+            "type": "SYMBOL",
+            "name": "_external_candidate_start"
+          },
+          {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "FIELD",
+                "name": "arguments",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "macro_argument_list"
+                }
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
+          },
+          {
+            "type": "ALIAS",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_candidate_close"
+            },
+            "named": false,
+            "value": ")"
+          }
+        ]
+      }
     },
     "_candidate_base": {
       "type": "ALIAS",
@@ -6739,6 +6875,15 @@
           {
             "type": "SYMBOL",
             "name": "stringification"
+          },
+          {
+            "type": "ALIAS",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_paste_operator"
+            },
+            "named": true,
+            "value": "token_paste_operator"
           },
           {
             "type": "ALIAS",

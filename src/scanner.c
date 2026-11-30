@@ -27,8 +27,12 @@ static bool in_directive(Mode mode) {
   return mode != LINE_START && mode != CODE;
 }
 
+static bool in_replacement(Mode mode) {
+  return mode == REPLACEMENT_START || mode == REPLACEMENT;
+}
+
 static bool structured_numbers(Mode mode) {
-  return mode == REPLACEMENT_START || mode == REPLACEMENT || mode == CONDITION;
+  return in_replacement(mode) || mode == CONDITION;
 }
 
 enum { NO_ATOMIC, AFTER_ATOMIC };
@@ -584,7 +588,7 @@ static Token word_token(Reader *r, Mode mode, int32_t first) {
     r->word->keyword = lookup(source_words, COUNT(source_words), word);
     r->word->variadic_name = !strcmp(word, "__VA_ARGS__");
   }
-  if (!in_directive(mode) || mode == REPLACEMENT_START || mode == REPLACEMENT) {
+  if (!in_directive(mode) || in_replacement(mode)) {
     Token token = lookup(source_words, COUNT(source_words), word);
     return (r->shadowed_words & macro_word_bit(token)) ? TOK_IDENTIFIER : token;
   }
@@ -896,7 +900,8 @@ static Token read_token(Reader *r, Mode mode, int32_t first) {
   return token;
 }
 
-static Token scan(Reader *r, Mode mode, Mode *next) {
+static Token scan(Reader *r, Mode *next) {
+  Mode mode = *next;
   int32_t first = source_character(r, true);
   if (first == END) return TOKEN_COUNT;
   if (first == '\\' && consume_splice_newline(r)) {
@@ -1022,8 +1027,7 @@ static Token probe_piece(TokenProbe *p, Literal *literal) {
     .shadowed_words = p->shadowed_words,
     .candidate = p->macro_arguments
   };
-  Token token =
-    literal ? literal_piece(&r, literal) : scan(&r, p->mode, &p->mode);
+  Token token = literal ? literal_piece(&r, literal) : scan(&r, &p->mode);
   p->length -= p->end;
   if (p->end && p->length)
     memmove(p->data, p->data + p->end, p->length * sizeof(*p->data));
@@ -1169,13 +1173,11 @@ static void finish_probe(TokenProbe *probe) {
   if (probe->data != probe->local) ts_free(probe->data);
 }
 
-static Token directive_operand(TokenProbe *probe) {
+static Token next_nontrivia(TokenProbe *probe) {
   Token token;
   do {
     token = probe_token(probe);
-  } while (
-    token == TOK_LAYOUT || token == TOK_COMMENT || token == TOK_LINE_SPLICE
-  );
+  } while (token == TOK_LAYOUT || token == TOK_COMMENT);
   return token;
 }
 
@@ -1264,7 +1266,7 @@ inspect_definition(TSLexer *lexer, Macro *macro, uint8_t *decisions) {
   bool variadic = false, header = true, hash = false;
   for (;;) {
     probe.word = header || hash ? &word : NULL;
-    Token t = directive_operand(&probe);
+    Token t = next_nontrivia(&probe);
     if (word.failed) break;
     if (header) {
       if (t == TOK_P_RPAREN) {
@@ -1398,7 +1400,7 @@ static bool identifier_token(Token token) {
 static bool following_paste_operand(TSLexer *lexer) {
   TokenProbe probe;
   init_probe(&probe, lexer, DIRECTIVE_BODY);
-  Token token = directive_operand(&probe);
+  Token token = next_nontrivia(&probe);
   finish_probe(&probe);
   return token != TOK_DIRECTIVE_END && token != TOKEN_COUNT;
 }
@@ -1479,7 +1481,7 @@ static Token replacement_start(TSLexer *lexer, Macro *macro) {
   TokenProbe probe;
   init_probe(&probe, lexer, REPLACEMENT);
   probe.shadowed_words = macro->shadowed_words;
-  Token t = directive_operand(&probe);
+  Token t = next_nontrivia(&probe);
   bool member =
     identifier_token(t) || (t >= TOK_KW_AUTO && t <= TOK_KW__THREAD_LOCAL);
   size_t depth = 0;
@@ -1504,7 +1506,7 @@ static Token replacement_start(TSLexer *lexer, Macro *macro) {
     if (t == TOK_P_LPAREN && expression.operand) expression.valid = false;
     expression_token(&expression, t);
     if (!expression.valid && !member) break;
-    t = directive_operand(&probe);
+    t = next_nontrivia(&probe);
   }
   if (
     t == TOK_DIRECTIVE_END && !depth && expression.valid && expression.operand
@@ -1565,9 +1567,8 @@ call_form(TSLexer *lexer, uint32_t *wrappers, Mode mode, uint64_t shadowed) {
   ArgumentBounds bounds = {.first = TOKEN_COUNT, .last = TOKEN_COUNT};
   CallForm form = C_ONLY_CALL;
   while (depth) {
-    Token token = probe_token(&probe);
+    Token token = next_nontrivia(&probe);
     if (token == TOKEN_COUNT || token == TOK_DIRECTIVE_END) break;
-    if (token == TOK_LAYOUT || token == TOK_COMMENT) continue;
     if (
       token == TOK_IF_HASH ||
       token == TOK_BRANCH_HASH ||
@@ -1635,8 +1636,8 @@ identifier_list_ahead(TSLexer *lexer, Mode mode, uint64_t shadowed) {
   init_probe(&probe, lexer, mode);
   probe.shadowed_words = shadowed;
   for (;;) {
-    Token token = in_directive(mode) ? directive_operand(&probe)
-                                     : next_source_token(&probe);
+    Token token =
+      in_directive(mode) ? next_nontrivia(&probe) : next_source_token(&probe);
     if (token == TOKEN_COUNT) break;
     if (token == TOK_IF_HASH) {
       if (probe.depth > capacity) {
@@ -1674,35 +1675,64 @@ identifier_list_ahead(TSLexer *lexer, Mode mode, uint64_t shadowed) {
   return accepted;
 }
 
-static Token replacement_delimiter(
-  TSLexer *lexer,
-  Macro *macro,
-  Token token,
-  bool check_names,
-  bool *names
-) {
-  bool known = macro->paired_run || macro->paired_count;
-  bool paired;
-  if (token == TOK_P_LPAREN && check_names && !macro->atomic && known) {
-    *names = identifier_list_ahead(lexer, REPLACEMENT, macro->shadowed_words);
-    paired = paired_delimiter(lexer, macro, token);
-  } else if (token == TOK_P_LPAREN && check_names && !macro->atomic) {
-    // Both probes start immediately after the same opening parenthesis.
-    TokenProbe replay;
-    init_probe(&replay, lexer, REPLACEMENT);
-    *names =
-      identifier_list_ahead(&replay.lexer, REPLACEMENT, macro->shadowed_words);
-    if (*names) {
-      macro->paired_run = 2;
-      macro->run_paired = true;
-    }
+static bool replacement_identifier_list(TSLexer *lexer, Macro *macro) {
+  if (macro->paired_run || macro->paired_count)
+    return identifier_list_ahead(lexer, REPLACEMENT, macro->shadowed_words);
+
+  TokenProbe replay;
+  init_probe(&replay, lexer, REPLACEMENT);
+  bool names =
+    identifier_list_ahead(&replay.lexer, REPLACEMENT, macro->shadowed_words);
+  if (names) {
+    macro->paired_run = 2;
+    macro->run_paired = true;
+  } else {
     replay.position = 0;
     replay.lexer.lookahead = replay.length ? replay.data[0] : lexer->lookahead;
-    paired = paired_delimiter(&replay.lexer, macro, token);
-    finish_probe(&replay);
-  } else paired = paired_delimiter(lexer, macro, token);
-  return paired ? token
-                : (Token)(TOK_UNPAIRED_LBRACKET + (token - TOK_P_LBRACKET));
+    inspect_delimiters(&replay.lexer, macro, TOK_P_LPAREN);
+  }
+  finish_probe(&replay);
+  return names;
+}
+
+static Token scan_replacement(
+  Reader *r,
+  Scanner *state,
+  const uint8_t *data,
+  bool check_names,
+  bool *identifier_list
+) {
+  Mode mode = state->mode;
+  Macro *macro = &state->macro;
+  Word operand = {0};
+  bool lookup = macro->name_bytes || macro->variadic;
+  if (macro->after_hash && lookup) r->word = &operand;
+  Token token = scan(r, &state->mode);
+  if (token != TOK_LAYOUT && token != TOK_COMMENT && token != TOK_LINE_SPLICE) {
+    if (
+      token == TOK_IDENTIFIER &&
+      macro->after_hash &&
+      (!lookup || saved_parameter(macro, data, &operand))
+    )
+      token = TOK_STRINGIFIED_PARAMETER;
+    macro->after_hash =
+      token == TOK_P_HASH && (lookup || take_hash(macro, data));
+  }
+  if (operand.data) ts_free(operand.data);
+  r->word = NULL;
+  if (delimiter(token)) {
+    if (token == TOK_P_LPAREN && check_names && !macro->atomic)
+      *identifier_list = replacement_identifier_list(r->lexer, macro);
+    if (!paired_delimiter(r->lexer, macro, token))
+      return (Token)(TOK_UNPAIRED_LBRACKET + (token - TOK_P_LBRACKET));
+  }
+  if (
+    token == TOK_P_PASTE &&
+    mode == REPLACEMENT &&
+    following_paste_operand(r->lexer)
+  )
+    return TOK_PASTE_OPERATOR;
+  return token;
 }
 
 static Token atomic_token(uint32_t *context, Token token) {
@@ -1880,8 +1910,7 @@ bool tree_sitter_c_external_scanner_scan(
     lexer->result_symbol = (TSSymbol)token;
     return true;
   }
-  bool replacement =
-    state->mode == REPLACEMENT_START || state->mode == REPLACEMENT;
+  bool replacement = in_replacement(state->mode);
   if (
     replacement &&
     (valid[TOK_GROUP_START] || valid[TOK_REGION_START]) &&
@@ -1907,14 +1936,16 @@ bool tree_sitter_c_external_scanner_scan(
     bool plain =
       state->plain_call_depth || state->group == AFTER_IDENTIFIER_LIST_OPEN;
     uint32_t wrappers = 0;
-    CallForm form = plain                  ? PLAIN_CALL
-      : state->group == AFTER_WRAPPER_OPEN ? OUTER_CALL
-                                           : call_form(
-                                               lexer,
-                                               &wrappers,
-                                               replacement ? REPLACEMENT : CODE,
-                                               next.macro.shadowed_words
-                                             );
+    CallForm form = PLAIN_CALL;
+    if (!plain)
+      form = state->group == AFTER_WRAPPER_OPEN
+        ? OUTER_CALL
+        : call_form(
+            lexer,
+            &wrappers,
+            replacement ? REPLACEMENT : CODE,
+            next.macro.shadowed_words
+          );
     if (ordinary && form != RAW_CALL) {
       if (!plain && form == PLAIN_CALL) state->plain_call_depth = 1;
       if (form == OUTER_CALL && wrappers > 1)
@@ -1972,46 +2003,16 @@ bool tree_sitter_c_external_scanner_scan(
   }
 
   next.group = ORDINARY;
-  Word operand = {0};
-  bool lookup_name = next.macro.name_bytes || next.macro.variadic;
-  if (next.macro.after_hash && lookup_name) reader.word = &operand;
-  token = scan(&reader, state->mode, &next.mode);
-  if (
-    replacement &&
-    token != TOK_LAYOUT &&
-    token != TOK_COMMENT &&
-    token != TOK_LINE_SPLICE
-  ) {
-    if (
-      token == TOK_IDENTIFIER &&
-      next.macro.after_hash &&
-      (!lookup_name ||
-        saved_parameter(&next.macro, storage->macro_data, &operand))
-    )
-      token = TOK_STRINGIFIED_PARAMETER;
-    next.macro.after_hash = token == TOK_P_HASH &&
-      (lookup_name || take_hash(&next.macro, storage->macro_data));
-  }
-  if (operand.data) ts_free(operand.data);
-  if (token == TOK_DIRECTIVE_END) next.macro = (Macro){0};
   bool replacement_ids = false;
-  if (replacement) {
-    if (delimiter(token))
-      token = replacement_delimiter(
-        lexer,
-        &next.macro,
-        token,
-        valid[TOK_IDENTIFIER_LIST_OPEN],
-        &replacement_ids
-      );
-    token = atomic_token(&next.macro.atomic, token);
-    if (
-      token == TOK_P_PASTE &&
-      state->mode == REPLACEMENT &&
-      following_paste_operand(lexer)
-    )
-      token = TOK_PASTE_OPERATOR;
-  }
+  token = replacement ? scan_replacement(
+                          &reader,
+                          &next,
+                          storage->macro_data,
+                          valid[TOK_IDENTIFIER_LIST_OPEN],
+                          &replacement_ids
+                        )
+                      : scan(&reader, &next.mode);
+  if (token == TOK_DIRECTIVE_END) next.macro = (Macro){0};
   if (next.plain_call_depth && (!in_directive(state->mode) || replacement)) {
     if (token == TOK_P_LPAREN) ++next.plain_call_depth;
     else if (token == TOK_P_RPAREN) --next.plain_call_depth;
@@ -2035,7 +2036,6 @@ bool tree_sitter_c_external_scanner_scan(
     else if (token == TOK_P_COMMA && next.candidate_depth == 1)
       token = TOK_CANDIDATE_COMMA;
   }
-  // A raw newline ends an unterminated literal and lets recovery resume on the next line.
   if (literal_body && token == TOK_LAYOUT) token = TOK_DIRECTIVE_END;
   next.literal = (Literal){.quote = opening_quote(token)};
   if (token == TOK_LINE_SPLICE) {
@@ -2053,7 +2053,8 @@ bool tree_sitter_c_external_scanner_scan(
       next.transparent_openers >>= 1;
     }
   }
-  if (!in_directive(state->mode) && !next.transparent_depth)
+  if (replacement) token = atomic_token(&next.macro.atomic, token);
+  else if (!in_directive(state->mode) && !next.transparent_depth)
     token = atomic_token(&next.atomic, token);
   if (
     token == TOK_P_LPAREN &&
