@@ -7,9 +7,11 @@
       "scope": "source.c",
       "path": ".",
       "file-types": ["c", "h"],
-      "injection-regex": "^c$",
       "highlights": "queries/highlights.scm",
-      "external-files": ["src/tokens.h", "src/tokens.json"]
+      "external-files": [
+        "src/tokens.h",
+        "src/tokens.json"
+      ]
     }
   ],
   "metadata": {

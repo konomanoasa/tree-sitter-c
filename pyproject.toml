@@ -17,7 +17,7 @@ dev = [
     "setuptools==84.2.1",
     "tree-sitter==0.27.0",
     "twine==7.0.0",
-    "ty==0.0.112",
+    "ty==1.2.0",
 ]
 
 [build-system]
@@ -26,7 +26,10 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 include-package-data = false
-packages = ["tree_sitter_c", "tree_sitter_c.queries"]
+packages = [
+    "tree_sitter_c",
+    "tree_sitter_c.queries",
+]
 
 [tool.setuptools.package-dir]
 tree_sitter_c = "bindings/python"

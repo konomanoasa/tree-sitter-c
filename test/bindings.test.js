@@ -1,21 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import C from "@konomanoasa/tree-sitter-c";
+import language from "@konomanoasa/tree-sitter-c";
 import Parser from "tree-sitter";
 
-test("the c binding parses a macro definition and highlights its name", () => {
+test("Node.js parses a C macro definition and highlights its name", () => {
   const parser = new Parser();
-  parser.setLanguage(C);
+  parser.setLanguage(language);
+  assert.equal(parser.getLanguage(), language);
   const source = "#define N 2\nint a[N];\n";
-  const tree = parser.parse(source);
-  assert.equal(parser.getLanguage(), C);
-  assert.ok(C.nodeTypeInfo.some((node) => node.type === "translation_unit"));
-  assert.equal(tree.rootNode.type, "translation_unit");
-  assert.equal(tree.rootNode.text, source);
-  assert.equal(tree.rootNode.hasError, false);
-  const captures = new Parser.Query(C, C.HIGHLIGHTS_QUERY).captures(
-    tree.rootNode,
+  const root = parser.parse(source).rootNode;
+  assert.ok(
+    language.nodeTypeInfo.some((node) => node.type === "translation_unit"),
   );
+  assert.equal(root.type, "translation_unit");
+  assert.equal(root.hasError, false);
+  assert.equal(root.text, source);
+  const captures = new Parser.Query(
+    language,
+    language.HIGHLIGHTS_QUERY,
+  ).captures(root);
   const macro = captures.filter((capture) => capture.name === "constant.macro");
   assert.deepEqual(
     macro.map(({ node }) => node.text),

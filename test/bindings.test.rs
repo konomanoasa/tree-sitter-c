@@ -7,9 +7,9 @@ fn parses_macro_definition_and_captures_its_name() {
   let language = grammar::LANGUAGE.into();
   let mut parser = Parser::new();
   parser.set_language(&language).unwrap();
+  assert_eq!(language.name(), Some("c"));
   let tree = parser.parse(source, None).unwrap();
   let root = tree.root_node();
-  assert_eq!(language.name(), Some("c"));
   assert_eq!(root.kind(), "translation_unit");
   assert_eq!(root.byte_range(), 0..source.len());
   assert!(!root.has_error());
