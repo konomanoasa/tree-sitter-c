@@ -16,7 +16,7 @@ int *f(int), (*g)(int);
             (pointer)
             (direct_declarator
               (direct_declarator
-                (identifier))
+                function: (identifier))
               parameters: (parameter_type_list
                 (parameter_list
                   (parameter_declaration
@@ -29,12 +29,106 @@ int *f(int), (*g)(int);
                 (declarator
                   (pointer)
                   (direct_declarator
-                    (identifier))))
+                    name: (identifier))))
               parameters: (parameter_type_list
                 (parameter_list
                   (parameter_declaration
                     specifiers: (declaration_specifiers
                       (type_specifier))))))))))))
+
+==================
+Successive conditional types share one parameter and preserve both readings
+==================
+int f(
+#if A
+int
+#else
+#endif
+#if B
+#else
+long
+#endif
+x);
+
+---
+
+(translation_unit
+  (external_declaration
+    (declaration
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarators: (init_declarator_list
+        (init_declarator
+          declarator: (declarator
+            (direct_declarator
+              (direct_declarator
+                function: (identifier))
+              parameters: (parameter_type_list
+                (parameter_list
+                  (parameter_declaration
+                    specifiers: (declaration_specifiers
+                      (if_section
+                        (if_group
+                          condition: (pp_tokens
+                            (identifier))
+                          (type_specifier))
+                        (else_group)
+                        (endif_line))
+                      (if_section
+                        (if_group
+                          condition: (pp_tokens
+                            (identifier)))
+                        (else_group
+                          (type_specifier))
+                        (endif_line)))
+                    (parameter_name_or_typedef
+                      (identifier))))))))))))
+
+==================
+A conditional typedef changes the outer name while its prototype keeps a named parameter
+==================
+#if ALIAS
+typedef
+#endif
+int (*P)(int arg);
+
+---
+
+(translation_unit
+  (external_declaration
+    (declaration
+      specifiers: (declaration_specifiers
+        (if_section
+          (if_group
+            condition: (pp_tokens
+              (identifier))
+            (storage_class_specifier))
+          (endif_line))
+        (type_specifier))
+      declarators: (init_declarator_list
+        (init_declarator
+          declarator: (declarator
+            (direct_declarator
+              (direct_declarator
+                (declarator
+                  (pointer)
+                  (direct_declarator
+                    name_or_type_definition: (identifier))))
+              parameters: (parameter_type_list
+                (parameter_list
+                  (parameter_declaration
+                    specifiers: (declaration_specifiers
+                      (type_specifier))
+                    declarator: (declarator
+                      (direct_declarator
+                        parameter: (identifier)))))))))))))
+
+==================
+A C17 variadic prototype requires a fixed parameter before the ellipsis
+:error
+==================
+int log_values(...);
+---
 
 ==================
 Atomic qualifier and atomic type specifier have distinct owners
@@ -53,7 +147,7 @@ _Atomic int a; _Atomic(int) b;
         (init_declarator
           declarator: (declarator
             (direct_declarator
-              (identifier)))))))
+              name: (identifier)))))))
   (external_declaration
     (declaration
       specifiers: (declaration_specifiers
@@ -66,7 +160,40 @@ _Atomic int a; _Atomic(int) b;
         (init_declarator
           declarator: (declarator
             (direct_declarator
-              (identifier))))))))
+              name: (identifier))))))))
+
+==================
+An atomic type retains the control line and pragma before its type name
+==================
+_Atomic
+#define N 1
+_Pragma("note") (int) x;
+---
+
+(translation_unit
+  (external_declaration
+    (declaration
+      specifiers: (declaration_specifiers
+        (type_specifier
+          (atomic_type_specifier
+            (control_line
+              name: (identifier)
+              replacement: (replacement_list
+                (primary_expression
+                  (pp_number
+                    constant: (integer_constant
+                      (integer_digits))))))
+            (pragma_operator
+              (string_literal
+                (string_content)))
+            (type_name
+              (specifier_qualifier_list
+                (type_specifier))))))
+      declarators: (init_declarator_list
+        (init_declarator
+          declarator: (declarator
+            (direct_declarator
+              name: (identifier))))))))
 
 ==================
 An array bound and a designated initializer own their separate subscripts
@@ -85,9 +212,10 @@ int a[3] = { [1] = 2 };
           declarator: (declarator
             (direct_declarator
               (direct_declarator
-                (identifier))
+                name: (identifier))
               (primary_expression
-                (integer_constant (integer_digits)))))
+                (integer_constant
+                  (integer_digits)))))
           initializer: (initializer
             (initializer_list
               (designation
@@ -95,10 +223,12 @@ int a[3] = { [1] = 2 };
                   (designator
                     (constant_expression
                       (primary_expression
-                        (integer_constant (integer_digits)))))))
+                        (integer_constant
+                          (integer_digits)))))))
               (initializer
                 (primary_expression
-                  (integer_constant (integer_digits)))))))))))
+                  (integer_constant
+                    (integer_digits)))))))))))
 
 ==================
 A structure holds named and unnamed bit fields
@@ -122,10 +252,11 @@ struct S { unsigned b:3; int :0; };
                   (struct_declarator
                     (declarator
                       (direct_declarator
-                        (identifier)))
+                        member: (identifier)))
                     width: (constant_expression
                       (primary_expression
-                        (integer_constant (integer_digits)))))))
+                        (integer_constant
+                          (integer_digits)))))))
               (struct_declaration
                 (specifier_qualifier_list
                   (type_specifier))
@@ -133,29 +264,8 @@ struct S { unsigned b:3; int :0; };
                   (struct_declarator
                     width: (constant_expression
                       (primary_expression
-                        (integer_constant (integer_digits))))))))))))))
-
-==================
-A C17 variadic prototype requires a fixed parameter before the ellipsis
-:error
-==================
-int log_values(...);
----
-
-==================
-An atomic type retains the control line and pragma before its type name
-==================
-_Atomic
-#define N 1
-_Pragma("note") (int) x;
----
-(translation_unit (external_declaration (declaration
-  specifiers: (declaration_specifiers (type_specifier (atomic_type_specifier
-    (control_line name: (identifier) replacement: (replacement_list (primary_expression (pp_number constant: (integer_constant (integer_digits))))))
-    (pragma_operator (string_literal (string_content)))
-    (type_name (specifier_qualifier_list (type_specifier))))))
-  declarators: (init_declarator_list (init_declarator
-    declarator: (declarator (direct_declarator (identifier))))))))
+                        (integer_constant
+                          (integer_digits))))))))))))))
 
 ==================
 An atomic keyword followed by a left parenthesis cannot qualify a pointer

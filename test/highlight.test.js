@@ -9,7 +9,12 @@ import Parser from "tree-sitter";
 import { createParser } from "./support/parser.js";
 
 let directory;
+let highlightQuery;
 before(() => {
+  highlightQuery = new Parser.Query(
+    C,
+    readFileSync("queries/highlights.scm", "utf8"),
+  );
   directory = mkdtempSync(join(tmpdir(), "c17-highlight-"));
   const config = JSON.parse(readFileSync(".tsqueryrc.json", "utf8"));
   const captures = Object.keys(config.valid_captures.highlights);
@@ -24,31 +29,85 @@ before(() => {
 });
 after(() => rmSync(directory, { recursive: true, force: true }));
 
-test("an old-style function definition does not color parameters of its return type as its own names", () => {
-  const source =
-    "int f(arg) int arg; {return arg;} int (*g(x))(T) int x; {return 0;} int h(U);";
-  const query = new Parser.Query(
-    C,
-    readFileSync("queries/highlights.scm", "utf8"),
-  );
-  const names = query
-    .captures(createParser().parse(source).rootNode)
-    .filter((capture) => capture.name === "variable.parameter")
-    .map((capture) => capture.node.text);
-  assert.ok(names.includes("arg"));
-  assert.equal(names.includes("T"), false);
-  assert.equal(names.includes("U"), false);
+function identifierCaptures(source, role) {
+  const root = createParser().parse(source).rootNode;
+  assert.equal(root.hasError, false, source);
+  return highlightQuery
+    .captures(root)
+    .filter(({ name, node }) => name === role && node.type === "identifier")
+    .map(({ node }) => [node.text, node.startIndex]);
+}
+
+test("old-style definitions identify their own parameters through grouped and returning function declarators", () => {
+  for (const [source, expected] of Object.entries({
+    "int f(arg) int arg; {return arg;}": [
+      ["arg", 6],
+      ["arg", 15],
+    ],
+    "int (((g(x)))) int x; {return x;}": [
+      ["x", 9],
+      ["x", 19],
+    ],
+    "int (*g(x))(T) int x; {return 0;} int h(U);": [
+      ["x", 8],
+      ["x", 19],
+    ],
+    "int (*g(\n#if A\nx\n#else\ny\n#endif\n))(T) int x,y; {return 0;}": [
+      ["x", 15],
+      ["y", 23],
+      ["x", 42],
+      ["y", 44],
+    ],
+  }))
+    assert.deepEqual(
+      identifierCaptures(source, "variable.parameter"),
+      expected,
+      source,
+    );
+});
+
+test("declarator roles follow each binding through parentheses, arrays, pointers and conditional specifiers", () => {
+  const source = [
+    "typedef int A, *B, (*C)(int), D[4];",
+    "int (f)(void) { return 0; } int (*fp)(int); int *(((g)))(int);",
+    "int p(int x[3], int (*cb)(int y));",
+    "struct S {int a[3]; int (*member)(int u); unsigned bit:3;};",
+    "#if A1",
+    "typedef",
+    "#else",
+    "typedef",
+    "#endif",
+    "long E;",
+    "#if A2",
+    "typedef",
+    "#endif",
+    "long ambiguous;",
+    "typedef int",
+    "#if A3",
+    "L,",
+    "#endif",
+    "R;",
+  ].join("\n");
+  for (const [role, names] of Object.entries({
+    "type.definition": ["A", "B", "C", "D", "E", "L", "R"],
+    function: ["f", "g", "p"],
+    variable: ["fp"],
+    "variable.parameter": ["x", "cb", "y", "u"],
+    "variable.member": ["a", "member", "bit"],
+    type: ["S"],
+  }))
+    assert.deepEqual(
+      identifierCaptures(source, role).map(([name]) => name),
+      names,
+      role,
+    );
 });
 
 test("floating significands have the same leaf captures inside and outside a macro", () => {
   const root = createParser().parse(
     "#define N 1.25\ndouble x=1\\\n.25;",
   ).rootNode;
-  const query = new Parser.Query(
-    C,
-    readFileSync("queries/highlights.scm", "utf8"),
-  );
-  const numbers = query
+  const numbers = highlightQuery
     .captures(root)
     .filter(({ name }) => name === "number" || name === "number.float")
     .map(({ name, node }) => [name, node.type, node.text]);
@@ -71,9 +130,13 @@ const samples = [
       ["#define F(x) "],
       ["#", "operator"],
       ["x", "variable.parameter"],
-      [" #y "],
+      [" #"],
+      ["y", "type"],
+      [" "],
       ["##", "operator"],
-      [" abc ##"],
+      [" "],
+      ["abc", "type"],
+      [" ##"],
     ],
   },
   {
@@ -107,7 +170,7 @@ const samples = [
       ["S", "type"],
       [",", "punctuation.delimiter"],
       [" "],
-      ["x", "property"],
+      ["x", "variable.member"],
       [")", "punctuation.bracket"],
       ["+", "operator"],
       ["offsetof", "function.call"],
@@ -117,7 +180,7 @@ const samples = [
       [" "],
       ["a"],
       [".", "operator"],
-      ["x", "property"],
+      ["x", "variable.member"],
       [")", "punctuation.bracket"],
       [";", "punctuation.delimiter"],
       ["}", "punctuation.bracket"],
@@ -160,10 +223,13 @@ const samples = [
       [" "],
       ["M", "constant.macro"],
       [" "],
-      ['u8"a', "string"],
+      ["u8", "string"],
+      ['"', "punctuation.delimiter"],
+      ["a", "string"],
       ["\\n", "string.escape"],
       ["\\x41f", "string.escape"],
-      ['g"', "string"],
+      ["g", "string"],
+      ['"', "punctuation.delimiter"],
       [" "],
       ["L'", "character"],
       ["\\123", "string.escape"],
@@ -247,7 +313,14 @@ const samples = [
   {
     name: "a complete literal and comment keep their captures in an incomplete declaration",
     checkFrom: '"x"',
-    spans: [["char *s = "], ['"x"', "string"], [" "], ["/* gap */", "comment"]],
+    spans: [
+      ["char *s = "],
+      ['"', "punctuation.delimiter"],
+      ["x", "string"],
+      ['"', "punctuation.delimiter"],
+      [" "],
+      ["/* gap */", "comment"],
+    ],
   },
 ];
 

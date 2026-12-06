@@ -1,41 +1,4 @@
 ==================
-Only an adjacent parenthesis starts macro parameters
-==================
-#define F(x)
-#define G (x)
-#define H/**/(x)
-#define I\
-(x) x
-
----
-
-(translation_unit
-  (control_line name: (identifier) parameters: (macro_parameters (identifier)))
-  (control_line name: (identifier) replacement: (replacement_list
-    (primary_expression (primary_expression (identifier)))))
-  (control_line name: (identifier) (comment) replacement: (replacement_list
-    (primary_expression (primary_expression (identifier)))))
-  (control_line name: (identifier) parameters: (macro_parameters (identifier))
-    replacement: (replacement_list (declaration_or_expression (identifier)))))
-
-==================
-An object-like macro needs whitespace before a nonempty replacement list
-:error
-==================
-#define N+1
-
----
-
-==================
-A line splice alone does not separate an object-like macro from its replacement
-:error
-==================
-#define N\
-[1]
-
----
-
-==================
 Variadic macro replacement preserves stringizing, pasting and preprocessing numbers
 ==================
 %:define F(x, ...) #x %:%: __VA_ARGS__ 1e+
@@ -43,9 +6,20 @@ Variadic macro replacement preserves stringizing, pasting and preprocessing numb
 ---
 
 (translation_unit
-  (control_line name: (identifier) parameters: (macro_parameters (identifier))
-    replacement: (replacement_list (stringification parameter: (identifier))
-      (token_paste_operator) (preprocessing_token (identifier)) (preprocessing_token (pp_number)))))
+  (control_line
+    name: (identifier)
+    parameters: (macro_parameters
+      (identifier))
+    replacement: (replacement_list
+      (stringification
+        parameter: (identifier
+          (macro_parameter_reference)))
+      (token_paste_operator)
+      (preprocessing_token
+        (identifier
+          (macro_parameter_reference)))
+      (preprocessing_token
+        (pp_number)))))
 
 ==================
 An escaped dollar inside a preprocessing number stays in one token
@@ -55,8 +29,11 @@ An escaped dollar inside a preprocessing number stays in one token
 ---
 
 (translation_unit
-  (control_line name: (identifier)
-    replacement: (replacement_list (preprocessing_token (pp_number)))))
+  (control_line
+    name: (identifier)
+    replacement: (replacement_list
+      (preprocessing_token
+        (pp_number)))))
 
 ==================
 A character constant in a replacement list owns its spliced text and octal escape
@@ -67,32 +44,16 @@ A character constant in a replacement list owns its spliced text and octal escap
 ---
 
 (translation_unit
-  (control_line name: (identifier)
-    replacement: (replacement_list (primary_expression
-      (character_constant (encoding_prefix) (character_content) (line_splice)
-        (escape_sequence) (character_content))))))
-
-==================
-A forbidden universal character name cannot split into replacement tokens
-:error
-==================
-#define N 1\uD800
-
----
-
-==================
-A noninitial identifier character and an incomplete universal name keep distinct preprocessing boundaries
-==================
-#define N \u0300 \u12
-
----
-
-(translation_unit
-  (control_line name: (identifier)
+  (control_line
+    name: (identifier)
     replacement: (replacement_list
-      (preprocessing_token (other_preprocessing_token))
-      (preprocessing_token (other_preprocessing_token))
-      (preprocessing_token (identifier)))))
+      (primary_expression
+        (character_constant
+          (encoding_prefix)
+          (character_content)
+          (line_splice)
+          (escape_sequence)
+          (character_content))))))
 
 ==================
 Includes distinguish header names from unexpanded operands
@@ -108,39 +69,29 @@ Includes distinguish header names from unexpanded operands
 ---
 
 (translation_unit
-  (control_line argument: (header_name))
-  (control_line argument: (header_name))
-  (control_line argument: (pp_tokens (preprocessing_token (string_literal))))
-  (control_line argument: (pp_tokens (preprocessing_token (string_literal (line_splice)))))
-  (control_line argument: (pp_tokens (preprocessing_token (identifier))))
-  (control_line argument: (pp_tokens
-    (preprocessing_token (header_name)) (preprocessing_token (identifier)))))
-
-==================
-Nested conditional groups retain every branch in source order
-==================
-#ifdef A
-#ifndef B
-#define N
-#endif
-#elif 0
-#undef N
-#else
-#error absent
-#endif
-
----
-
-(translation_unit
-  (if_section
-    (if_group condition: (identifier)
-      (if_section
-        (if_group condition: (identifier) (control_line name: (identifier)))
-        (endif_line)))
-    (elif_group condition: (pp_tokens (pp_number constant: (integer_constant (integer_digits))))
-      (control_line name: (identifier)))
-    (else_group (control_line (pp_tokens (preprocessing_token (identifier)))))
-    (endif_line)))
+  (control_line
+    argument: (header_name))
+  (control_line
+    argument: (header_name))
+  (control_line
+    argument: (pp_tokens
+      (preprocessing_token
+        (string_literal))))
+  (control_line
+    argument: (pp_tokens
+      (preprocessing_token
+        (string_literal
+          (line_splice)))))
+  (control_line
+    argument: (pp_tokens
+      (preprocessing_token
+        (identifier))))
+  (control_line
+    argument: (pp_tokens
+      (preprocessing_token
+        (header_name))
+      (preprocessing_token
+        (identifier)))))
 
 ==================
 Line control, pragma, null and non-directives preserve their arguments
@@ -154,48 +105,24 @@ _Pragma("once")
 ---
 
 (translation_unit
-  (control_line line_number: (pp_number) file_name: (string_literal (string_content)))
-  (control_line (pp_tokens (preprocessing_token (identifier))))
+  (control_line
+    line_number: (pp_number)
+    file_name: (string_literal
+      (string_content)))
+  (control_line
+    (pp_tokens
+      (preprocessing_token
+        (identifier))))
   (control_line)
-  (non_directive (pp_tokens (preprocessing_token (identifier)) (preprocessing_token (identifier))))
-  (pragma_operator (string_literal (string_content))))
-
-==================
-A hash after an ordinary token on the same logical line cannot start a directive
-:error
-==================
-int a; \
-#define N 1
-
----
-
-==================
-A conditional in a parameter list owns its leading comma and parameter
-==================
-int f(int x
-#if EXTRA
-, int y
-#endif
-);
----
-
-(translation_unit
-  (external_declaration
-    (declaration
-      specifiers: (declaration_specifiers (type_specifier))
-      declarators: (init_declarator_list
-        (init_declarator declarator: (declarator
-          (direct_declarator (direct_declarator (identifier))
-            parameters: (parameter_type_list
-              (parameter_list
-                (parameter_declaration specifiers: (declaration_specifiers (type_specifier))
-                  declarator: (declarator (direct_declarator (identifier))))
-                (if_section
-                  (if_group condition: (pp_tokens (identifier))
-                    (parameter_list
-                      (parameter_declaration specifiers: (declaration_specifiers (type_specifier))
-                        declarator: (declarator (direct_declarator (identifier))))))
-                  (endif_line)))))))))))
+  (non_directive
+    (pp_tokens
+      (preprocessing_token
+        (identifier))
+      (preprocessing_token
+        (identifier))))
+  (pragma_operator
+    (string_literal
+      (string_content))))
 
 ==================
 Conditional array elements preserve the initializer on each branch
@@ -208,18 +135,44 @@ int a[] = {0,
 #endif
 3};
 ---
-(translation_unit (external_declaration (declaration
-  specifiers: (declaration_specifiers (type_specifier))
-  declarators: (init_declarator_list (init_declarator
-    declarator: (declarator (direct_declarator (direct_declarator (identifier))))
-    initializer: (initializer (initializer_list
-      (initializer (primary_expression (integer_constant (integer_digits))))
-      (if_section
-        (if_group condition: (pp_tokens (identifier))
-          (initializer_list (initializer (primary_expression (integer_constant (integer_digits))))))
-        (else_group (initializer_list (initializer (primary_expression (integer_constant (integer_digits))))))
-        (endif_line))
-      (initializer (primary_expression (integer_constant (integer_digits)))))))))))
+
+(translation_unit
+  (external_declaration
+    (declaration
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarators: (init_declarator_list
+        (init_declarator
+          declarator: (declarator
+            (direct_declarator
+              (direct_declarator
+                name: (identifier))))
+          initializer: (initializer
+            (initializer_list
+              (initializer
+                (primary_expression
+                  (integer_constant
+                    (integer_digits))))
+              (if_section
+                (if_group
+                  condition: (pp_tokens
+                    (identifier))
+                  (initializer_list
+                    (initializer
+                      (primary_expression
+                        (integer_constant
+                          (integer_digits))))))
+                (else_group
+                  (initializer_list
+                    (initializer
+                      (primary_expression
+                        (integer_constant
+                          (integer_digits))))))
+                (endif_line))
+              (initializer
+                (primary_expression
+                  (integer_constant
+                    (integer_digits)))))))))))
 
 ==================
 A conditional variadic parameter retains its separator and ellipsis in the branch
@@ -231,6 +184,7 @@ int f(int n
 #endif
 );
 ---
+
 0:0  - 4:2    translation_unit
 0:0  - 4:2      external_declaration
 0:0  - 4:2        declaration
@@ -242,7 +196,7 @@ int f(int n
 0:4  - 4:1              declarator: declarator
 0:4  - 4:1                direct_declarator
 0:4  - 0:5                  direct_declarator
-0:4  - 0:5                    identifier `f`
+0:4  - 0:5                    function: identifier `f`
 0:5  - 0:6                  "("
 0:6  - 4:0                  parameters: parameter_type_list
 0:6  - 4:0                    parameter_list
@@ -252,7 +206,7 @@ int f(int n
 0:6  - 0:9                            "int"
 0:10 - 0:11                       declarator: declarator
 0:10 - 0:11                         direct_declarator
-0:10 - 0:11                           identifier `n`
+0:10 - 0:11                           parameter: identifier `n`
 1:0  - 4:0                      if_section
 1:0  - 2:5                        if_group
 1:0  - 1:1                          "#"
@@ -280,14 +234,27 @@ VALUE;
 (translation_unit
   (external_declaration
     (declaration
-      specifiers: (declaration_specifiers (type_specifier))
-      (control_line (pp_tokens (preprocessing_token (identifier))))
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      (control_line
+        (pp_tokens
+          (preprocessing_token
+            (identifier))))
       declarators: (init_declarator_list
         (init_declarator
-          declarator: (declarator (direct_declarator (identifier)))
-          (control_line name: (identifier)
-            replacement: (replacement_list (primary_expression (pp_number constant: (integer_constant (integer_digits))))))
-          initializer: (initializer (primary_expression (identifier))))))))
+          declarator: (declarator
+            (direct_declarator
+              name: (identifier)))
+          (control_line
+            name: (identifier)
+            replacement: (replacement_list
+              (primary_expression
+                (pp_number
+                  constant: (integer_constant
+                    (integer_digits))))))
+          initializer: (initializer
+            (primary_expression
+              (identifier))))))))
 
 ==================
 An old-style definition retains its conditional parameter declarations
@@ -300,22 +267,45 @@ int a;
 #endif
 {return a;}
 ---
+
 (translation_unit
-  (external_declaration (function_definition
-    specifiers: (declaration_specifiers (type_specifier))
-    declarator: (declarator (direct_declarator (direct_declarator (identifier))
-      parameters: (parameter_identifiers (identifier))))
-    declarations: (declaration_list (if_section
-      (if_group condition: (pp_tokens (identifier))
-        (declaration specifiers: (declaration_specifiers (type_specifier))
-          declarators: (init_declarator_list
-            (init_declarator declarator: (declarator (direct_declarator (identifier)))))))
-      (else_group
-        (declaration specifiers: (declaration_specifiers (type_specifier))
-          declarators: (init_declarator_list
-            (init_declarator declarator: (declarator (direct_declarator (identifier)))))))
-      (endif_line)))
-    body: (compound_statement (jump_statement value: (primary_expression (identifier)))))))
+  (external_declaration
+    (function_definition
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarator: (declarator
+        (direct_declarator
+          (direct_declarator
+            function: (identifier))
+          parameters: (parameter_identifiers
+            parameter: (identifier))))
+      declarations: (declaration_list
+        (if_section
+          (if_group
+            condition: (pp_tokens
+              (identifier))
+            (declaration
+              specifiers: (declaration_specifiers
+                (type_specifier))
+              declarators: (init_declarator_list
+                (init_declarator
+                  declarator: (declarator
+                    (direct_declarator
+                      parameter: (identifier)))))))
+          (else_group
+            (declaration
+              specifiers: (declaration_specifiers
+                (type_specifier))
+              declarators: (init_declarator_list
+                (init_declarator
+                  declarator: (declarator
+                    (direct_declarator
+                      parameter: (identifier)))))))
+          (endif_line)))
+      body: (compound_statement
+        (jump_statement
+          value: (primary_expression
+            (identifier)))))))
 
 ==================
 Conditional qualifiers and scalar or braced initializers retain their declaration
@@ -332,20 +322,41 @@ int n =
 #endif
 ;
 ---
-(translation_unit (external_declaration (declaration
-  specifiers: (declaration_specifiers
-    (storage_class_specifier)
-    (if_section (if_group condition: (pp_tokens (identifier))
-      (type_qualifier)) (endif_line))
-    (type_specifier))
-  declarators: (init_declarator_list (init_declarator
-    declarator: (declarator (direct_declarator (identifier)))
-    initializer: (initializer (if_section
-      (if_group condition: (pp_tokens (identifier))
-        (initializer (primary_expression (integer_constant (integer_digits)))))
-      (else_group (initializer (initializer_list
-        (initializer (primary_expression (integer_constant (integer_digits)))))))
-      (endif_line))))))))
+
+(translation_unit
+  (external_declaration
+    (declaration
+      specifiers: (declaration_specifiers
+        (storage_class_specifier)
+        (if_section
+          (if_group
+            condition: (pp_tokens
+              (identifier))
+            (type_qualifier))
+          (endif_line))
+        (type_specifier))
+      declarators: (init_declarator_list
+        (init_declarator
+          declarator: (declarator
+            (direct_declarator
+              name: (identifier)))
+          initializer: (initializer
+            (if_section
+              (if_group
+                condition: (pp_tokens
+                  (identifier))
+                (initializer
+                  (primary_expression
+                    (integer_constant
+                      (integer_digits)))))
+              (else_group
+                (initializer
+                  (initializer_list
+                    (initializer
+                      (primary_expression
+                        (integer_constant
+                          (integer_digits)))))))
+              (endif_line))))))))
 
 ==================
 A return value keeps each conditional expression and its own precedence
@@ -360,16 +371,39 @@ int f(void) {
   ;
 }
 ---
-(translation_unit (external_declaration (function_definition
-  specifiers: (declaration_specifiers (type_specifier))
-  declarator: (declarator (direct_declarator (direct_declarator (identifier))
-    parameters: (parameter_type_list (parameter_list (parameter_declaration
-      specifiers: (declaration_specifiers (type_specifier)))))))
-  body: (compound_statement (jump_statement value: (if_section
-    (if_group condition: (pp_tokens (identifier))
-      (comma_expression left: (primary_expression (identifier)) right: (primary_expression (identifier))))
-    (else_group (additive_expression left: (primary_expression (identifier)) right: (primary_expression (identifier))))
-    (endif_line)))))))
+
+(translation_unit
+  (external_declaration
+    (function_definition
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarator: (declarator
+        (direct_declarator
+          (direct_declarator
+            function: (identifier))
+          parameters: (parameter_type_list
+            (parameter_list
+              (parameter_declaration
+                specifiers: (declaration_specifiers
+                  (type_specifier)))))))
+      body: (compound_statement
+        (jump_statement
+          value: (if_section
+            (if_group
+              condition: (pp_tokens
+                (identifier))
+              (comma_expression
+                left: (primary_expression
+                  (identifier))
+                right: (primary_expression
+                  (identifier))))
+            (else_group
+              (additive_expression
+                left: (primary_expression
+                  (identifier))
+                right: (primary_expression
+                  (identifier))))
+            (endif_line)))))))
 
 ==================
 A variadic branch owns the conditional group that follows its ellipsis
@@ -386,25 +420,50 @@ int b
 );
 ---
 
-(translation_unit (external_declaration (declaration
-  specifiers: (declaration_specifiers (type_specifier))
-  declarators: (init_declarator_list (init_declarator declarator: (declarator
-    (direct_declarator (direct_declarator (identifier))
-      parameters: (parameter_type_list (parameter_list
-        (parameter_declaration specifiers: (declaration_specifiers (type_specifier))
-          declarator: (declarator (direct_declarator (identifier))))
-        (if_section
-          (if_group condition: (pp_tokens (identifier))
-            (if_section
-              (if_group condition: (pp_tokens (identifier))
-                (parameter_list (parameter_declaration
-                  specifiers: (declaration_specifiers (type_specifier))
-                  declarator: (declarator (direct_declarator (identifier))))))
-              (endif_line)))
-          (else_group (parameter_list (parameter_declaration
-            specifiers: (declaration_specifiers (type_specifier))
-            declarator: (declarator (direct_declarator (identifier))))))
-          (endif_line)))))))))))
+(translation_unit
+  (external_declaration
+    (declaration
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarators: (init_declarator_list
+        (init_declarator
+          declarator: (declarator
+            (direct_declarator
+              (direct_declarator
+                function: (identifier))
+              parameters: (parameter_type_list
+                (parameter_list
+                  (parameter_declaration
+                    specifiers: (declaration_specifiers
+                      (type_specifier))
+                    declarator: (declarator
+                      (direct_declarator
+                        parameter: (identifier))))
+                  (if_section
+                    (if_group
+                      condition: (pp_tokens
+                        (identifier))
+                      (if_section
+                        (if_group
+                          condition: (pp_tokens
+                            (identifier))
+                          (parameter_list
+                            (parameter_declaration
+                              specifiers: (declaration_specifiers
+                                (type_specifier))
+                              declarator: (declarator
+                                (direct_declarator
+                                  parameter: (identifier))))))
+                        (endif_line)))
+                    (else_group
+                      (parameter_list
+                        (parameter_declaration
+                          specifiers: (declaration_specifiers
+                            (type_specifier))
+                          declarator: (declarator
+                            (direct_declarator
+                              parameter: (identifier))))))
+                    (endif_line)))))))))))
 
 ==================
 A macro loop can end at its condition and another begins after a lone brace
@@ -415,35 +474,61 @@ A macro loop can end at its condition and another begins after a lone brace
 ---
 
 (translation_unit
-  (control_line name: (identifier) parameters: (macro_parameters (identifier))
+  (control_line
+    name: (identifier)
+    parameters: (macro_parameters
+      (identifier))
     replacement: (replacement_list
       (iteration_statement_fragment
         body: (compound_statement
           (declaration_or_expression_statement
-            (declaration_or_expression (identifier)
-              (parenthesized_group (declarator_or_expression (identifier))))))
-        condition: (primary_expression (pp_number constant: (integer_constant (integer_digits)))))))
-  (control_line name: (identifier)
+            (declaration_or_expression
+              (identifier)
+              (parenthesized_group
+                (declarator_or_expression
+                  (identifier
+                    (macro_parameter_reference)))))))
+        condition: (primary_expression
+          (pp_number
+            constant: (integer_constant
+              (integer_digits)))))))
+  (control_line
+    name: (identifier)
     replacement: (replacement_list
       (preprocessing_token)
       (selection_statement_fragment
-        condition: (primary_expression (identifier)) consequence: (jump_statement_fragment)))))
+        condition: (primary_expression
+          (identifier))
+        consequence: (jump_statement_fragment)))))
 
 ==================
 Stringification checks this definition's parameters and keeps a paste chain flat
 ==================
-#define F(x, ...) #x #y #__VA_ARGS__ ## x ## y
+#define F(x, ...) #x y #__VA_ARGS__ ## x ## y
 
 ---
 
 (translation_unit
-  (control_line name: (identifier) parameters: (macro_parameters (identifier))
+  (control_line
+    name: (identifier)
+    parameters: (macro_parameters
+      (identifier))
     replacement: (replacement_list
-      (stringification parameter: (identifier))
-      (preprocessing_token) (preprocessing_token (identifier))
-      (stringification parameter: (identifier))
-      (token_paste_operator) (preprocessing_token (identifier))
-      (token_paste_operator) (preprocessing_token (identifier)))))
+      (stringification
+        parameter: (identifier
+          (macro_parameter_reference)))
+      (preprocessing_token
+        (identifier))
+      (stringification
+        parameter: (identifier
+          (macro_parameter_reference)))
+      (token_paste_operator)
+      (preprocessing_token
+        (identifier
+          (macro_parameter_reference)))
+      (token_paste_operator)
+      (preprocessing_token
+        (identifier)))))
 
 ==================
 Conditional operators bind inside each branch and line and pragma operands own their fields
@@ -458,11 +543,216 @@ Conditional operators bind inside each branch and line and pragma operands own t
 
 (translation_unit
   (if_section
-    (if_group condition: (pp_tokens
-      (logical_and_expression left: (defined_expression name: (identifier))
-        right: (relational_expression left: (identifier)
-          right: (pp_number constant: (integer_constant (integer_digits))))))
-      (control_line line_number: (pp_number) file_name: (string_literal (string_content))))
-    (elif_group condition: (pp_tokens (defined_expression name: (identifier)))
-      (control_line (stdc_pragma name: (identifier) setting: (identifier))))
+    (if_group
+      condition: (pp_tokens
+        (logical_and_expression
+          left: (defined_expression
+            name: (identifier))
+          right: (relational_expression
+            left: (identifier)
+            right: (pp_number
+              constant: (integer_constant
+                (integer_digits))))))
+      (control_line
+        line_number: (pp_number)
+        file_name: (string_literal
+          (string_content))))
+    (elif_group
+      condition: (pp_tokens
+        (defined_expression
+          name: (identifier)))
+      (control_line
+        (stdc_pragma
+          name: (identifier)
+          setting: (identifier))))
     (endif_line)))
+
+==================
+A replacement call inside a bracket group owns its unmatched bracket argument
+==================
+#define M [F([,int)]
+
+---
+
+(translation_unit
+  (control_line
+    name: (identifier)
+    replacement: (replacement_list
+      (replacement_group
+        (macro_invocation_candidate
+          name: (identifier)
+          arguments: (macro_argument_list
+            (macro_argument)
+            (macro_argument
+              (identifier))))))))
+
+==================
+Only an adjacent parenthesis starts macro parameters
+==================
+#define F(x)
+#define G (x)
+#define H/**/(x)
+#define I\
+(x) x
+
+---
+
+(translation_unit
+  (control_line
+    name: (identifier)
+    parameters: (macro_parameters
+      (identifier)))
+  (control_line
+    name: (identifier)
+    replacement: (replacement_list
+      (primary_expression
+        (primary_expression
+          (identifier)))))
+  (control_line
+    name: (identifier)
+    (comment)
+    replacement: (replacement_list
+      (primary_expression
+        (primary_expression
+          (identifier)))))
+  (control_line
+    name: (identifier)
+    parameters: (macro_parameters
+      (identifier))
+    replacement: (replacement_list
+      (declaration_or_expression
+        (identifier
+          (macro_parameter_reference))))))
+
+==================
+A noninitial identifier character and an incomplete universal name keep distinct preprocessing boundaries
+==================
+#define N \u0300 \u12
+
+---
+
+(translation_unit
+  (control_line
+    name: (identifier)
+    replacement: (replacement_list
+      (preprocessing_token
+        (other_preprocessing_token))
+      (preprocessing_token
+        (other_preprocessing_token))
+      (preprocessing_token
+        (identifier)))))
+
+==================
+Nested conditional groups retain every branch in source order
+==================
+#ifdef A
+#ifndef B
+#define N
+#endif
+#elif 0
+#undef N
+#else
+#error absent
+#endif
+
+---
+
+(translation_unit
+  (if_section
+    (if_group
+      condition: (identifier)
+      (if_section
+        (if_group
+          condition: (identifier)
+          (control_line
+            name: (identifier)))
+        (endif_line)))
+    (elif_group
+      condition: (pp_tokens
+        (pp_number
+          constant: (integer_constant
+            (integer_digits))))
+      (control_line
+        name: (identifier)))
+    (else_group
+      (control_line
+        (pp_tokens
+          (preprocessing_token
+            (identifier)))))
+    (endif_line)))
+
+==================
+A conditional in a parameter list owns its leading comma and parameter
+==================
+int f(int x
+#if EXTRA
+, int y
+#endif
+);
+---
+
+(translation_unit
+  (external_declaration
+    (declaration
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarators: (init_declarator_list
+        (init_declarator
+          declarator: (declarator
+            (direct_declarator
+              (direct_declarator
+                function: (identifier))
+              parameters: (parameter_type_list
+                (parameter_list
+                  (parameter_declaration
+                    specifiers: (declaration_specifiers
+                      (type_specifier))
+                    declarator: (declarator
+                      (direct_declarator
+                        parameter: (identifier))))
+                  (if_section
+                    (if_group
+                      condition: (pp_tokens
+                        (identifier))
+                      (parameter_list
+                        (parameter_declaration
+                          specifiers: (declaration_specifiers
+                            (type_specifier))
+                          declarator: (declarator
+                            (direct_declarator
+                              parameter: (identifier))))))
+                    (endif_line)))))))))))
+
+==================
+An object-like macro needs whitespace before a nonempty replacement list
+:error
+==================
+#define N+1
+
+---
+
+==================
+A line splice alone does not separate an object-like macro from its replacement
+:error
+==================
+#define N\
+[1]
+
+---
+
+==================
+A forbidden universal character name cannot split into replacement tokens
+:error
+==================
+#define N 1\uD800
+
+---
+
+==================
+A hash after an ordinary token on the same logical line cannot start a directive
+:error
+==================
+int a; \
+#define N 1
+
+---

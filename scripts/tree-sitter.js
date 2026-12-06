@@ -73,6 +73,17 @@ function tokenHeader(externals) {
     "#ifndef TREE_SITTER_C_TOKENS_H\n#define TREE_SITTER_C_TOKENS_H",
     `typedef enum {\n${externals.map(({ name }) => `  ${symbol(name)},`).join("\n")}\n  TOKEN_COUNT\n} Token;\n`,
     "typedef struct { const char *text; Token token; } Spelling;\n",
+    "enum { TYPE_SPECIFIER_WORD = 1, TYPE_QUALIFIER_WORD };",
+    [
+      "static const unsigned char type_keyword[TOKEN_COUNT] = {",
+      ...tokens.simpleTypeSpecifiers.map(
+        (word) => `  [${symbol(`_kw_${word}`)}] = TYPE_SPECIFIER_WORD,`,
+      ),
+      ...tokens.typeQualifiers.map(
+        (word) => `  [${symbol(`_kw_${word}`)}] = TYPE_QUALIFIER_WORD,`,
+      ),
+      "};\n",
+    ].join("\n"),
     table("source_words", [
       ...keywords.map((word) => [word, `_kw_${word}`]),
       ...typeArgumentMacros.map((word) => [word, `_lib_${word}`]),

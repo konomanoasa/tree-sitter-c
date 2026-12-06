@@ -44,12 +44,14 @@
 (string_literal
   [
     (encoding_prefix)
-    "\""
     (string_content)
     (line_splice)
   ] @string)
 
 (escape_sequence) @string.escape
+
+(string_literal
+  "\"" @punctuation.delimiter)
 
 (header_name) @string
 
@@ -180,7 +182,7 @@
   (primary_expression
     (identifier) @variable)
   (direct_declarator
-    (identifier) @variable)
+    name: (identifier) @variable)
 ]
 
 (typedef_name
@@ -196,34 +198,23 @@
   label: (identifier) @label)
 
 (_
-  member: (identifier) @property)
+  member: (identifier) @variable.member)
 
 (designator
-  (identifier) @property)
-
-(struct_declarator
-  (declarator
-    (direct_declarator
-      (identifier) @property)))
-
-(parameter_declaration
-  declarator: (declarator
-    (direct_declarator
-      (identifier) @variable.parameter)))
-
-(function_definition
-  declarator: (declarator
-    (direct_declarator
-      (direct_declarator
-        (identifier))
-      parameters: (parameter_identifiers
-        (identifier) @variable.parameter)))
-  declarations: (declaration_list))
+  (identifier) @variable.member)
 
 (direct_declarator
+  type_definition: (identifier) @type.definition)
+
+[
   (direct_declarator
-    (identifier) @function)
-  "(")
+    parameter: (identifier) @variable.parameter)
+  (parameter_identifiers
+    parameter: (identifier) @variable.parameter)
+]
+
+(direct_declarator
+  function: (identifier) @function)
 
 (postfix_expression
   base: (primary_expression

@@ -10,7 +10,6 @@ build = "bindings/rust/build.rs"
 links = "tree-sitter-c"
 include = [
   "/LICENSE",
-  "/PARSING_POLICY.md",
   "/README.md",
   "/bindings/rust/*.rs",
   "/queries/*.scm",

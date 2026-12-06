@@ -13,10 +13,6 @@
 npm install @konomanoasa/tree-sitter-c
 ```
 
-## Parsing Policy
-
-[Parsing Policy](https://github.com/konomanoasa/tree-sitter-c/blob/main/PARSING_POLICY.md)
-
 ## Development
 
 ```sh

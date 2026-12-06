@@ -9,9 +9,84 @@ int x;
 (translation_unit
   (external_declaration
     (declaration
-      specifiers: (declaration_specifiers (type_specifier))
+      specifiers: (declaration_specifiers
+        (type_specifier))
       declarators: (init_declarator_list
-        (init_declarator declarator: (declarator (direct_declarator (identifier))))))))
+        (init_declarator
+          declarator: (declarator
+            (direct_declarator
+              name: (identifier))))))))
+
+==================
+Member and compound literal specifier-qualifier lists accept alignment specifiers
+==================
+
+struct S { _Alignas(8) const int a; _Alignas(T) T b; };
+int *p = &(_Alignas(16) int){0};
+
+---
+
+(translation_unit
+  (external_declaration
+    (declaration
+      specifiers: (declaration_specifiers
+        (type_specifier
+          (struct_or_union_specifier
+            tag: (identifier)
+            (struct_declaration_list
+              (struct_declaration
+                (specifier_qualifier_list
+                  (alignment_specifier
+                    (constant_expression
+                      (primary_expression
+                        (integer_constant
+                          (integer_digits)))))
+                  (type_qualifier)
+                  (type_specifier))
+                (struct_declarator_list
+                  (struct_declarator
+                    (declarator
+                      (direct_declarator
+                        member: (identifier))))))
+              (struct_declaration
+                (specifier_qualifier_list
+                  (alignment_specifier
+                    (type_or_expression
+                      (identifier)))
+                  (type_specifier
+                    (typedef_name
+                      (identifier))))
+                (struct_declarator_list
+                  (struct_declarator
+                    (declarator
+                      (direct_declarator
+                        member: (identifier))))))))))))
+  (external_declaration
+    (declaration
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarators: (init_declarator_list
+        (init_declarator
+          declarator: (declarator
+            (pointer)
+            (direct_declarator
+              name: (identifier)))
+          initializer: (initializer
+            (unary_expression
+              operand: (postfix_expression
+                type: (type_name
+                  (specifier_qualifier_list
+                    (alignment_specifier
+                      (constant_expression
+                        (primary_expression
+                          (integer_constant
+                            (integer_digits)))))
+                    (type_specifier)))
+                initializer: (initializer_list
+                  (initializer
+                    (primary_expression
+                      (integer_constant
+                        (integer_digits)))))))))))))
 
 ==================
 A leading BOM and a spliced keyword retain physical UTF-8 ranges
@@ -20,6 +95,7 @@ A leading BOM and a spliced keyword retain physical UTF-8 ranges
 ﻿in\
 t あ;
 ---
+
 0:3 - 1:6   translation_unit
 0:3 - 1:6     external_declaration
 0:3 - 1:6       declaration
@@ -30,7 +106,7 @@ t あ;
 1:2 - 1:5           init_declarator
 1:2 - 1:5             declarator: declarator
 1:2 - 1:5               direct_declarator
-1:2 - 1:5                 identifier `あ`
+1:2 - 1:5                 name: identifier `あ`
 1:5 - 1:6         ";"
 
 ==================

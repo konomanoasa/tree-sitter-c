@@ -14,7 +14,7 @@ int a = b = c = d + e * f;
         (init_declarator
           declarator: (declarator
             (direct_declarator
-              (identifier)))
+              name: (identifier)))
           initializer: (initializer
             (assignment_expression
               left: (primary_expression
@@ -52,18 +52,60 @@ _Static_assert(_Generic((int){2}, int: 1, default: 0), "type");
                 initializer: (initializer_list
                   (initializer
                     (primary_expression
-                      (integer_constant (integer_digits))))))
+                      (integer_constant
+                        (integer_digits))))))
               (generic_assoc_list
                 (generic_association
                   type: (type_name
                     (specifier_qualifier_list
                       (type_specifier)))
                   value: (primary_expression
-                    (integer_constant (integer_digits))))
+                    (integer_constant
+                      (integer_digits))))
                 (generic_association
                   value: (primary_expression
-                    (integer_constant (integer_digits))))))))
-        (string_literal (string_content))))))
+                    (integer_constant
+                      (integer_digits))))))))
+        (string_literal
+          (string_content))))))
+
+==================
+Macro arguments retain a pragma inside an expression, before raw tokens, and as a bare name
+==================
+int f() { return F(_Pragma("p") int, _Pragma, a _Pragma("q") + 1); }
+---
+
+(translation_unit
+  (external_declaration
+    (function_definition
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarator: (declarator
+        (direct_declarator
+          (direct_declarator
+            function: (identifier))))
+      body: (compound_statement
+        (jump_statement
+          value: (macro_invocation_candidate
+            name: (identifier)
+            arguments: (macro_argument_list
+              (macro_argument
+                (pragma_operator
+                  (string_literal
+                    (string_content)))
+                (identifier))
+              (macro_argument
+                (identifier))
+              (macro_argument
+                (additive_expression
+                  left: (primary_expression
+                    (identifier))
+                  (pragma_operator
+                    (string_literal
+                      (string_content)))
+                  right: (primary_expression
+                    (integer_constant
+                      (integer_digits))))))))))))
 
 ==================
 Adjacent literals keep separate source tokens
@@ -82,11 +124,15 @@ char *s = u8"a\n" "b";
           declarator: (declarator
             (pointer)
             (direct_declarator
-              (identifier)))
+              name: (identifier)))
           initializer: (initializer
             (primary_expression
-              (string_literal (encoding_prefix) (string_content) (escape_sequence))
-              (string_literal (string_content)))))))))
+              (string_literal
+                (encoding_prefix)
+                (string_content)
+                (escape_sequence))
+              (string_literal
+                (string_content)))))))))
 
 ==================
 A GNU statement expression is outside C17
@@ -102,16 +148,36 @@ int f() { return F(0x1.fp-2L + 077ULL, int,); }
 ---
 
 (translation_unit
-  (external_declaration (function_definition
-    specifiers: (declaration_specifiers (type_specifier))
-    declarator: (declarator (direct_declarator (direct_declarator (identifier))))
-    body: (compound_statement (jump_statement value: (macro_invocation_candidate
-      name: (identifier)
-      arguments: (macro_argument_list
-        (macro_argument (additive_expression
-          left: (primary_expression (floating_constant
-            (base_prefix) (significand (significand_digits) (decimal_point) (significand_digits))
-            (exponent (exponent_marker) (exponent_sign) (exponent_digits))
-            (floating_suffix)))
-          right: (primary_expression (integer_constant (integer_digits) (integer_suffix)))))
-        (macro_argument (identifier)))))))))
+  (external_declaration
+    (function_definition
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarator: (declarator
+        (direct_declarator
+          (direct_declarator
+            function: (identifier))))
+      body: (compound_statement
+        (jump_statement
+          value: (macro_invocation_candidate
+            name: (identifier)
+            arguments: (macro_argument_list
+              (macro_argument
+                (additive_expression
+                  left: (primary_expression
+                    (floating_constant
+                      (base_prefix)
+                      (significand
+                        (significand_digits)
+                        (decimal_point)
+                        (significand_digits))
+                      (exponent
+                        (exponent_marker)
+                        (exponent_sign)
+                        (exponent_digits))
+                      (floating_suffix)))
+                  right: (primary_expression
+                    (integer_constant
+                      (integer_digits)
+                      (integer_suffix)))))
+              (macro_argument
+                (identifier)))))))))
