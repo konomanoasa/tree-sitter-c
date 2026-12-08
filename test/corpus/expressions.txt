@@ -70,7 +70,7 @@ _Static_assert(_Generic((int){2}, int: 1, default: 0), "type");
           (string_content))))))
 
 ==================
-Macro arguments retain a pragma inside an expression, before raw tokens, and as a bare name
+Macro arguments retain pragma operators among tokens and distinguish a bare name
 ==================
 int f() { return F(_Pragma("p") int, _Pragma, a _Pragma("q") + 1); }
 ---
@@ -93,18 +93,21 @@ int f() { return F(_Pragma("p") int, _Pragma, a _Pragma("q") + 1); }
                 (pragma_operator
                   (string_literal
                     (string_content)))
-                (identifier))
+                (preprocessing_token
+                  (identifier)))
               (macro_argument
-                (identifier))
+                (preprocessing_token
+                  (identifier)))
               (macro_argument
-                (additive_expression
-                  left: (primary_expression
-                    (identifier))
-                  (pragma_operator
-                    (string_literal
-                      (string_content)))
-                  right: (primary_expression
-                    (integer_constant
+                (preprocessing_token
+                  (identifier))
+                (pragma_operator
+                  (string_literal
+                    (string_content)))
+                (preprocessing_token)
+                (preprocessing_token
+                  (pp_number
+                    constant: (integer_constant
                       (integer_digits))))))))))))
 
 ==================
@@ -142,7 +145,7 @@ int x = ({ 1; });
 ---
 
 ==================
-A macro candidate keeps a numeric expression, a type token and an empty final argument
+A macro candidate keeps separate numbers, an identifier and an empty final argument
 ==================
 int f() { return F(0x1.fp-2L + 077ULL, int,); }
 ---
@@ -162,9 +165,9 @@ int f() { return F(0x1.fp-2L + 077ULL, int,); }
             name: (identifier)
             arguments: (macro_argument_list
               (macro_argument
-                (additive_expression
-                  left: (primary_expression
-                    (floating_constant
+                (preprocessing_token
+                  (pp_number
+                    constant: (floating_constant
                       (base_prefix)
                       (significand
                         (significand_digits)
@@ -174,10 +177,95 @@ int f() { return F(0x1.fp-2L + 077ULL, int,); }
                         (exponent_marker)
                         (exponent_sign)
                         (exponent_digits))
-                      (floating_suffix)))
-                  right: (primary_expression
-                    (integer_constant
+                      (floating_suffix))))
+                (preprocessing_token)
+                (preprocessing_token
+                  (pp_number
+                    constant: (integer_constant
                       (integer_digits)
                       (integer_suffix)))))
               (macro_argument
-                (identifier)))))))))
+                (preprocessing_token
+                  (identifier))))))))))
+
+==================
+Only the ordinary call parses its argument as an addition
+==================
+int f() { f(a + b); return F(a + b, int); }
+---
+
+(translation_unit
+  (external_declaration
+    (function_definition
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarator: (declarator
+        (direct_declarator
+          (direct_declarator
+            function: (identifier))))
+      body: (compound_statement
+        (expression_statement
+          (postfix_expression
+            base: (primary_expression
+              (identifier))
+            arguments: (argument_expression_list
+              (additive_expression
+                left: (primary_expression
+                  (identifier))
+                right: (primary_expression
+                  (identifier))))))
+        (jump_statement
+          value: (macro_invocation_candidate
+            name: (identifier)
+            arguments: (macro_argument_list
+              (macro_argument
+                (preprocessing_token
+                  (identifier))
+                (preprocessing_token)
+                (preprocessing_token
+                  (identifier)))
+              (macro_argument
+                (preprocessing_token
+                  (identifier))))))))))
+
+==================
+A nested invocation preserves tokens and only parentheses protect commas
+==================
+F(G(a + b), a[i,j], (a,b), int)
+
+---
+
+(translation_unit
+  (macro_invocation_candidate
+    name: (identifier)
+    arguments: (macro_argument_list
+      (macro_argument
+        (macro_invocation_candidate
+          name: (identifier)
+          arguments: (macro_argument_list
+            (macro_argument
+              (preprocessing_token
+                (identifier))
+              (preprocessing_token)
+              (preprocessing_token
+                (identifier))))))
+      (macro_argument
+        (preprocessing_token
+          (identifier))
+        (preprocessing_token)
+        (preprocessing_token
+          (identifier)))
+      (macro_argument
+        (preprocessing_token
+          (identifier))
+        (preprocessing_token))
+      (macro_argument
+        (macro_parenthesized_tokens
+          (preprocessing_token
+            (identifier))
+          (preprocessing_token)
+          (preprocessing_token
+            (identifier))))
+      (macro_argument
+        (preprocessing_token
+          (identifier))))))

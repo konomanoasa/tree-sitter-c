@@ -175,9 +175,6 @@
 
 (token_paste_operator) @operator
 
-(stringification
-  parameter: (identifier) @variable.parameter)
-
 [
   (primary_expression
     (identifier) @variable)
@@ -223,6 +220,9 @@
 
 (macro_invocation_candidate
   name: (identifier) @function.call)
+
+(identifier
+  (macro_parameter_reference)) @variable.parameter
 
 [
   (control_line

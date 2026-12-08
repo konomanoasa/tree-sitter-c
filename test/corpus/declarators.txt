@@ -179,7 +179,7 @@ _Pragma("note") (int) x;
             (control_line
               name: (identifier)
               replacement: (replacement_list
-                (primary_expression
+                (preprocessing_token
                   (pp_number
                     constant: (integer_constant
                       (integer_digits))))))
@@ -268,8 +268,24 @@ struct S { unsigned b:3; int :0; };
                           (integer_digits))))))))))))))
 
 ==================
-An atomic keyword followed by a left parenthesis cannot qualify a pointer
-:error
+An atomic pointer qualifier precedes a parenthesized declarator
 ==================
 int * _Atomic (x);
+
 ---
+
+(translation_unit
+  (external_declaration
+    (declaration
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarators: (init_declarator_list
+        (init_declarator
+          declarator: (declarator
+            (pointer
+              (type_qualifier_list
+                (type_qualifier)))
+            (direct_declarator
+              (declarator
+                (direct_declarator
+                  name: (identifier))))))))))

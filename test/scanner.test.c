@@ -17,27 +17,28 @@ typedef struct {
   void *state;
 } Input;
 
-static bool at_end(const TSLexer *lexer) {
+static bool mock_eof(const TSLexer *lexer) {
   const Input *input = (const Input *)lexer;
   return input->position == input->length;
 }
 
-static void move(TSLexer *lexer, bool skip) {
+static void mock_advance(TSLexer *lexer, bool skip) {
   (void)skip;
   Input *input = (Input *)lexer;
-  assert(!at_end(lexer));
+  assert(!mock_eof(lexer));
   ++input->position;
   lexer->lookahead = (unsigned char)input->source[input->position];
 }
 
-static void remember(TSLexer *lexer) {
+static void mock_mark_end(TSLexer *lexer) {
   Input *input = (Input *)lexer;
   input->end = input->position;
 }
 
 static Input begin(const char *source) {
   Input input = {
-    .lexer = {.advance = move, .mark_end = remember, .eof = at_end},
+    .lexer =
+      {.advance = mock_advance, .mark_end = mock_mark_end, .eof = mock_eof},
     .source = source,
     .length = strlen(source),
     .state = tree_sitter_c_external_scanner_create()
@@ -64,7 +65,7 @@ static size_t expect_token(Input *input, Token token, const char *spelling) {
 }
 
 static void finish(Input *input) {
-  assert(at_end(&input->lexer));
+  assert(mock_eof(&input->lexer));
   assert(!tree_sitter_c_external_scanner_scan(
     input->state,
     &input->lexer,
@@ -180,7 +181,7 @@ static void restored_replacement_delimiters_bound_the_next_lookahead(void) {
   }
 }
 
-static void one_probe_covers_every_delimiter_in_a_long_initializer(void) {
+static void one_probe_covers_every_delimiter_in_a_long_replacement(void) {
   enum { items = 24 };
   const char item[] = "ITEM(value[0]), ";
   char body[items * (sizeof(item) - 1) + 1];
@@ -349,6 +350,14 @@ static void identifier_list_lookahead_keeps_the_open_paren_range(void) {
   tree_sitter_c_external_scanner_destroy(input.state);
 }
 
+static void a_dollar_in_an_identifier_preserves_the_whole_invalid_token(void) {
+  Input input = begin("p$\\\nq+z");
+  expect_token(&input, TOK_INVALID_TOKEN, "p$\\\nq");
+  expect_token(&input, TOK_P_PLUS, "+");
+  expect_token(&input, TOK_IDENTIFIER, "z");
+  finish(&input);
+}
+
 static void restored_numeric_parts_keep_their_original_ranges(void) {
   Input input = begin("0X\\\n1\\\n.\\\nefP-20L");
   expect_token(&input, TOK_BASE_PREFIX, "0X");
@@ -370,66 +379,76 @@ static void restored_numeric_parts_keep_their_original_ranges(void) {
   finish(&input);
 }
 
-static void restored_candidate_nesting_distinguishes_separators(void) {
-  Input input = begin("((a,b),1e+)");
+static void restored_candidate_nesting_suspends_split_separators(void) {
+  Input input = begin("((a,b),1e+),");
+  Payload *payload = input.state;
+  payload->state.split_depth = 1;
   expect_token(&input, TOK_P_LPAREN, "(");
   input.valid[TOK_CANDIDATE_CLOSE] = false;
   input.valid[TOK_EXTERNAL_CANDIDATE_START] = false;
-  input.valid[TOK_CALL_START] = false;
-  expect_token(&input, TOK_PREPROCESSING_ONLY_START, "");
-  input.valid[TOK_MACRO_OPEN] = false;
-  expect_token(&input, TOK_CANDIDATE_ARGUMENTS, "");
-  input.valid[TOK_MACRO_OPEN] = true;
+  expect_token(&input, TOK_CANDIDATE_START, "");
   input.valid[TOK_CANDIDATE_CLOSE] = true;
-  expect_token(&input, TOK_IDENTIFIER_LIST_OPEN, "(");
+  restore(&input);
+  expect_token(&input, TOK_P_LPAREN, "(");
   restore(&input);
   expect_token(&input, TOK_IDENTIFIER, "a");
   expect_token(&input, TOK_P_COMMA, ",");
   expect_token(&input, TOK_IDENTIFIER, "b");
   expect_token(&input, TOK_P_RPAREN, ")");
-  expect_token(&input, TOK_CANDIDATE_COMMA, ",");
+  expect_token(&input, TOK_P_COMMA, ",");
+  restore(&input);
   expect_token(&input, TOK_RAW_NUMBER_HEAD, "1");
   restore(&input);
   expect_token(&input, TOK_RAW_NUMBER_TAIL, "e+");
   expect_token(&input, TOK_CANDIDATE_CLOSE, ")");
+  restore(&input);
+  expect_token(&input, TOK_SPLIT_COMMA, ",");
   finish(&input);
 }
 
-static void call_lookahead_certifies_a_single_complete_member_argument(void) {
+static void call_lookahead_certifies_the_calls_before_another_form(void) {
   const struct {
     const char *source;
-    CallForm form;
-    bool split;
+    unsigned form;
+    uint32_t certain;
   } cases[] = {
-    {"p->x)", OUTER_CALL, false},
-    {"p /*base*/ . \\\n x)", OUTER_CALL, false},
-    {"1 . x)", POSSIBLE_CALL, false},
-    {"p->)", RAW_CALL, false},
-    {"p.x", C_ONLY_CALL, false},
-    {"p.x.y)", POSSIBLE_CALL, false},
-    {"p.x, y)", POSSIBLE_CALL, false},
-    {"p->x, int)", RAW_CALL, false},
-    {"p.x _Pragma(\"trace\"))", POSSIBLE_CALL, false},
-    {"p.x[i,j])", POSSIBLE_CALL, true},
+    {"p->x)", PLAIN_CALL, 0},
+    {"p->)", RAW_CALL, 0},
+    {"p->x, int)", RAW_CALL, 0},
+    {"p.x[i,j])", SPLIT_CALL, 0},
+    {"f(1), g(h(2)))", PLAIN_CALL, 3},
+    {"f(1), g(int), h(2))", PLAIN_CALL, 1},
+    {"f(1), g(a[i,j]), h(2))", PLAIN_CALL, 1},
+    {"f(1), (T)x, h(2))", PLAIN_CALL, 1},
+    {"f(1) _Pragma(\"trace\"), g(2))", PLAIN_CALL, 3},
   };
   for (size_t i = 0; i < COUNT(cases); ++i) {
     Input input = begin(cases[i].source);
-    uint32_t wrappers = 0;
-    bool split = false;
-    CallForm form =
-      call_form(&input.lexer, &wrappers, &split, CODE, &(Macro){0});
-    assert(form == cases[i].form);
-    assert(split == cases[i].split);
+    Scanner *state = &((Payload *)input.state)->state;
+    assert(inspect_call(&input.lexer, state));
+    assert(state->call_form == cases[i].form);
+    assert(state->certain_calls == cases[i].certain);
     finish(&input);
   }
 }
 
+static void call_lookahead_needs_the_closing_parenthesis(void) {
+  const char *sources[] = {"p.x", "p.x\n#if A\n)"};
+  for (size_t i = 0; i < COUNT(sources); ++i) {
+    Input input = begin(sources[i]);
+    assert(!inspect_call(&input.lexer, &((Payload *)input.state)->state));
+    tree_sitter_c_external_scanner_destroy(input.state);
+  }
+}
+
 int main(void) {
-  one_probe_covers_every_delimiter_in_a_long_initializer();
+  one_probe_covers_every_delimiter_in_a_long_replacement();
   restored_replacement_delimiters_bound_the_next_lookahead();
-  call_lookahead_certifies_a_single_complete_member_argument();
+  call_lookahead_certifies_the_calls_before_another_form();
+  call_lookahead_needs_the_closing_parenthesis();
   restored_numeric_parts_keep_their_original_ranges();
-  restored_candidate_nesting_distinguishes_separators();
+  a_dollar_in_an_identifier_preserves_the_whole_invalid_token();
+  restored_candidate_nesting_suspends_split_separators();
   identifier_list_lookahead_keeps_the_open_paren_range();
   transparent_lookahead_preserves_a_long_comment_after_the_hash();
   transparent_marker_and_nesting_survive_scanner_restoration();

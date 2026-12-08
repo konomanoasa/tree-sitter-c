@@ -1647,32 +1647,6 @@
     }
   },
   {
-    "type": "declaration_fragment",
-    "named": true,
-    "fields": {
-      "declarators": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "init_declarator_list",
-            "named": true
-          }
-        ]
-      },
-      "specifiers": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "declaration_specifiers",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
     "type": "declaration_list",
     "named": true,
     "fields": {},
@@ -4466,404 +4440,6 @@
     }
   },
   {
-    "type": "iteration_statement_fragment",
-    "named": true,
-    "fields": {
-      "body": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "additive_expression",
-            "named": true
-          },
-          {
-            "type": "and_expression",
-            "named": true
-          },
-          {
-            "type": "assignment_expression",
-            "named": true
-          },
-          {
-            "type": "cast_expression",
-            "named": true
-          },
-          {
-            "type": "cast_or_expression",
-            "named": true
-          },
-          {
-            "type": "comma_expression",
-            "named": true
-          },
-          {
-            "type": "compound_statement",
-            "named": true
-          },
-          {
-            "type": "conditional_expression",
-            "named": true
-          },
-          {
-            "type": "equality_expression",
-            "named": true
-          },
-          {
-            "type": "exclusive_or_expression",
-            "named": true
-          },
-          {
-            "type": "expression_statement",
-            "named": true
-          },
-          {
-            "type": "if_section",
-            "named": true
-          },
-          {
-            "type": "inclusive_or_expression",
-            "named": true
-          },
-          {
-            "type": "iteration_statement",
-            "named": true
-          },
-          {
-            "type": "iteration_statement_fragment",
-            "named": true
-          },
-          {
-            "type": "jump_statement",
-            "named": true
-          },
-          {
-            "type": "jump_statement_fragment",
-            "named": true
-          },
-          {
-            "type": "labeled_statement",
-            "named": true
-          },
-          {
-            "type": "labeled_statement_fragment",
-            "named": true
-          },
-          {
-            "type": "logical_and_expression",
-            "named": true
-          },
-          {
-            "type": "logical_or_expression",
-            "named": true
-          },
-          {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
-            "type": "multiplicative_expression",
-            "named": true
-          },
-          {
-            "type": "postfix_expression",
-            "named": true
-          },
-          {
-            "type": "primary_expression",
-            "named": true
-          },
-          {
-            "type": "relational_expression",
-            "named": true
-          },
-          {
-            "type": "selection_statement",
-            "named": true
-          },
-          {
-            "type": "selection_statement_fragment",
-            "named": true
-          },
-          {
-            "type": "shift_expression",
-            "named": true
-          },
-          {
-            "type": "unary_expression",
-            "named": true
-          }
-        ]
-      },
-      "condition": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "additive_expression",
-            "named": true
-          },
-          {
-            "type": "and_expression",
-            "named": true
-          },
-          {
-            "type": "assignment_expression",
-            "named": true
-          },
-          {
-            "type": "cast_expression",
-            "named": true
-          },
-          {
-            "type": "cast_or_expression",
-            "named": true
-          },
-          {
-            "type": "comma_expression",
-            "named": true
-          },
-          {
-            "type": "conditional_expression",
-            "named": true
-          },
-          {
-            "type": "equality_expression",
-            "named": true
-          },
-          {
-            "type": "exclusive_or_expression",
-            "named": true
-          },
-          {
-            "type": "if_section",
-            "named": true
-          },
-          {
-            "type": "inclusive_or_expression",
-            "named": true
-          },
-          {
-            "type": "logical_and_expression",
-            "named": true
-          },
-          {
-            "type": "logical_or_expression",
-            "named": true
-          },
-          {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
-            "type": "multiplicative_expression",
-            "named": true
-          },
-          {
-            "type": "postfix_expression",
-            "named": true
-          },
-          {
-            "type": "primary_expression",
-            "named": true
-          },
-          {
-            "type": "relational_expression",
-            "named": true
-          },
-          {
-            "type": "shift_expression",
-            "named": true
-          },
-          {
-            "type": "unary_expression",
-            "named": true
-          }
-        ]
-      },
-      "initializer": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "additive_expression",
-            "named": true
-          },
-          {
-            "type": "and_expression",
-            "named": true
-          },
-          {
-            "type": "assignment_expression",
-            "named": true
-          },
-          {
-            "type": "cast_expression",
-            "named": true
-          },
-          {
-            "type": "cast_or_expression",
-            "named": true
-          },
-          {
-            "type": "comma_expression",
-            "named": true
-          },
-          {
-            "type": "conditional_expression",
-            "named": true
-          },
-          {
-            "type": "declaration",
-            "named": true
-          },
-          {
-            "type": "declaration_or_expression",
-            "named": true
-          },
-          {
-            "type": "equality_expression",
-            "named": true
-          },
-          {
-            "type": "exclusive_or_expression",
-            "named": true
-          },
-          {
-            "type": "if_section",
-            "named": true
-          },
-          {
-            "type": "inclusive_or_expression",
-            "named": true
-          },
-          {
-            "type": "logical_and_expression",
-            "named": true
-          },
-          {
-            "type": "logical_or_expression",
-            "named": true
-          },
-          {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
-            "type": "multiplicative_expression",
-            "named": true
-          },
-          {
-            "type": "postfix_expression",
-            "named": true
-          },
-          {
-            "type": "primary_expression",
-            "named": true
-          },
-          {
-            "type": "relational_expression",
-            "named": true
-          },
-          {
-            "type": "shift_expression",
-            "named": true
-          },
-          {
-            "type": "unary_expression",
-            "named": true
-          }
-        ]
-      },
-      "update": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "additive_expression",
-            "named": true
-          },
-          {
-            "type": "and_expression",
-            "named": true
-          },
-          {
-            "type": "assignment_expression",
-            "named": true
-          },
-          {
-            "type": "cast_expression",
-            "named": true
-          },
-          {
-            "type": "cast_or_expression",
-            "named": true
-          },
-          {
-            "type": "comma_expression",
-            "named": true
-          },
-          {
-            "type": "conditional_expression",
-            "named": true
-          },
-          {
-            "type": "equality_expression",
-            "named": true
-          },
-          {
-            "type": "exclusive_or_expression",
-            "named": true
-          },
-          {
-            "type": "if_section",
-            "named": true
-          },
-          {
-            "type": "inclusive_or_expression",
-            "named": true
-          },
-          {
-            "type": "logical_and_expression",
-            "named": true
-          },
-          {
-            "type": "logical_or_expression",
-            "named": true
-          },
-          {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
-            "type": "multiplicative_expression",
-            "named": true
-          },
-          {
-            "type": "postfix_expression",
-            "named": true
-          },
-          {
-            "type": "primary_expression",
-            "named": true
-          },
-          {
-            "type": "relational_expression",
-            "named": true
-          },
-          {
-            "type": "shift_expression",
-            "named": true
-          },
-          {
-            "type": "unary_expression",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
     "type": "jump_statement",
     "named": true,
     "fields": {
@@ -4966,191 +4542,6 @@
     }
   },
   {
-    "type": "jump_statement_fragment",
-    "named": true,
-    "fields": {
-      "label": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      },
-      "value": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "additive_expression",
-            "named": true
-          },
-          {
-            "type": "and_expression",
-            "named": true
-          },
-          {
-            "type": "assignment_expression",
-            "named": true
-          },
-          {
-            "type": "cast_expression",
-            "named": true
-          },
-          {
-            "type": "cast_or_expression",
-            "named": true
-          },
-          {
-            "type": "comma_expression",
-            "named": true
-          },
-          {
-            "type": "conditional_expression",
-            "named": true
-          },
-          {
-            "type": "equality_expression",
-            "named": true
-          },
-          {
-            "type": "exclusive_or_expression",
-            "named": true
-          },
-          {
-            "type": "if_section",
-            "named": true
-          },
-          {
-            "type": "inclusive_or_expression",
-            "named": true
-          },
-          {
-            "type": "logical_and_expression",
-            "named": true
-          },
-          {
-            "type": "logical_or_expression",
-            "named": true
-          },
-          {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
-            "type": "multiplicative_expression",
-            "named": true
-          },
-          {
-            "type": "postfix_expression",
-            "named": true
-          },
-          {
-            "type": "primary_expression",
-            "named": true
-          },
-          {
-            "type": "relational_expression",
-            "named": true
-          },
-          {
-            "type": "shift_expression",
-            "named": true
-          },
-          {
-            "type": "unary_expression",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
-    "type": "label_or_bit_field",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "additive_expression",
-          "named": true
-        },
-        {
-          "type": "and_expression",
-          "named": true
-        },
-        {
-          "type": "cast_expression",
-          "named": true
-        },
-        {
-          "type": "cast_or_expression",
-          "named": true
-        },
-        {
-          "type": "conditional_expression",
-          "named": true
-        },
-        {
-          "type": "equality_expression",
-          "named": true
-        },
-        {
-          "type": "exclusive_or_expression",
-          "named": true
-        },
-        {
-          "type": "identifier",
-          "named": true
-        },
-        {
-          "type": "inclusive_or_expression",
-          "named": true
-        },
-        {
-          "type": "logical_and_expression",
-          "named": true
-        },
-        {
-          "type": "logical_or_expression",
-          "named": true
-        },
-        {
-          "type": "macro_invocation_candidate",
-          "named": true
-        },
-        {
-          "type": "multiplicative_expression",
-          "named": true
-        },
-        {
-          "type": "postfix_expression",
-          "named": true
-        },
-        {
-          "type": "primary_expression",
-          "named": true
-        },
-        {
-          "type": "relational_expression",
-          "named": true
-        },
-        {
-          "type": "shift_expression",
-          "named": true
-        },
-        {
-          "type": "unary_expression",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
     "type": "labeled_statement",
     "named": true,
     "fields": {
@@ -5184,128 +4575,6 @@
           },
           {
             "type": "selection_statement",
-            "named": true
-          }
-        ]
-      },
-      "label": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "constant_expression",
-            "named": true
-          },
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
-    "type": "labeled_statement_fragment",
-    "named": true,
-    "fields": {
-      "body": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "additive_expression",
-            "named": true
-          },
-          {
-            "type": "and_expression",
-            "named": true
-          },
-          {
-            "type": "assignment_expression",
-            "named": true
-          },
-          {
-            "type": "cast_expression",
-            "named": true
-          },
-          {
-            "type": "cast_or_expression",
-            "named": true
-          },
-          {
-            "type": "comma_expression",
-            "named": true
-          },
-          {
-            "type": "conditional_expression",
-            "named": true
-          },
-          {
-            "type": "equality_expression",
-            "named": true
-          },
-          {
-            "type": "exclusive_or_expression",
-            "named": true
-          },
-          {
-            "type": "if_section",
-            "named": true
-          },
-          {
-            "type": "inclusive_or_expression",
-            "named": true
-          },
-          {
-            "type": "iteration_statement_fragment",
-            "named": true
-          },
-          {
-            "type": "jump_statement_fragment",
-            "named": true
-          },
-          {
-            "type": "labeled_statement_fragment",
-            "named": true
-          },
-          {
-            "type": "logical_and_expression",
-            "named": true
-          },
-          {
-            "type": "logical_or_expression",
-            "named": true
-          },
-          {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
-            "type": "multiplicative_expression",
-            "named": true
-          },
-          {
-            "type": "postfix_expression",
-            "named": true
-          },
-          {
-            "type": "primary_expression",
-            "named": true
-          },
-          {
-            "type": "relational_expression",
-            "named": true
-          },
-          {
-            "type": "selection_statement_fragment",
-            "named": true
-          },
-          {
-            "type": "shift_expression",
-            "named": true
-          },
-          {
-            "type": "unary_expression",
             "named": true
           }
         ]
@@ -5695,67 +4964,7 @@
       "required": false,
       "types": [
         {
-          "type": "additive_expression",
-          "named": true
-        },
-        {
-          "type": "and_expression",
-          "named": true
-        },
-        {
-          "type": "assignment_expression",
-          "named": true
-        },
-        {
-          "type": "cast_expression",
-          "named": true
-        },
-        {
-          "type": "cast_or_expression",
-          "named": true
-        },
-        {
-          "type": "character_constant",
-          "named": true
-        },
-        {
-          "type": "conditional_expression",
-          "named": true
-        },
-        {
           "type": "defined_expression",
-          "named": true
-        },
-        {
-          "type": "equality_expression",
-          "named": true
-        },
-        {
-          "type": "exclusive_or_expression",
-          "named": true
-        },
-        {
-          "type": "floating_constant",
-          "named": true
-        },
-        {
-          "type": "identifier",
-          "named": true
-        },
-        {
-          "type": "inclusive_or_expression",
-          "named": true
-        },
-        {
-          "type": "integer_constant",
-          "named": true
-        },
-        {
-          "type": "logical_and_expression",
-          "named": true
-        },
-        {
-          "type": "logical_or_expression",
           "named": true
         },
         {
@@ -5767,22 +4976,6 @@
           "named": true
         },
         {
-          "type": "multiplicative_expression",
-          "named": true
-        },
-        {
-          "type": "other_preprocessing_token",
-          "named": true
-        },
-        {
-          "type": "postfix_expression",
-          "named": true
-        },
-        {
-          "type": "pp_number",
-          "named": true
-        },
-        {
           "type": "pragma_operator",
           "named": true
         },
@@ -5791,31 +4984,11 @@
           "named": true
         },
         {
-          "type": "primary_expression",
-          "named": true
-        },
-        {
-          "type": "relational_expression",
-          "named": true
-        },
-        {
-          "type": "shift_expression",
-          "named": true
-        },
-        {
-          "type": "string_literal",
-          "named": true
-        },
-        {
           "type": "stringification",
           "named": true
         },
         {
           "type": "token_paste_operator",
-          "named": true
-        },
-        {
-          "type": "unary_expression",
           "named": true
         }
       ]
@@ -5831,10 +5004,6 @@
       "types": [
         {
           "type": "macro_argument",
-          "named": true
-        },
-        {
-          "type": "macro_argument_separator",
           "named": true
         }
       ]
@@ -5853,10 +5022,6 @@
         "multiple": false,
         "required": false,
         "types": [
-          {
-            "type": "call_or_macro_argument_list",
-            "named": true
-          },
           {
             "type": "macro_argument_list",
             "named": true
@@ -5886,10 +5051,6 @@
         {
           "type": "identifier",
           "named": true
-        },
-        {
-          "type": "macro_argument_separator",
-          "named": true
         }
       ]
     }
@@ -5903,27 +5064,7 @@
       "required": false,
       "types": [
         {
-          "type": "character_constant",
-          "named": true
-        },
-        {
           "type": "defined_expression",
-          "named": true
-        },
-        {
-          "type": "floating_constant",
-          "named": true
-        },
-        {
-          "type": "identifier",
-          "named": true
-        },
-        {
-          "type": "integer_constant",
-          "named": true
-        },
-        {
-          "type": "macro_argument_separator",
           "named": true
         },
         {
@@ -5935,23 +5076,11 @@
           "named": true
         },
         {
-          "type": "other_preprocessing_token",
-          "named": true
-        },
-        {
-          "type": "pp_number",
+          "type": "pragma_operator",
           "named": true
         },
         {
           "type": "preprocessing_token",
-          "named": true
-        },
-        {
-          "type": "primary_expression",
-          "named": true
-        },
-        {
-          "type": "string_literal",
           "named": true
         },
         {
@@ -6634,6 +5763,10 @@
           "named": true
         },
         {
+          "type": "parenthesized_group",
+          "named": true
+        },
+        {
           "type": "postfix_expression",
           "named": true
         },
@@ -7180,10 +6313,6 @@
           "named": true
         },
         {
-          "type": "macro_argument_separator",
-          "named": true
-        },
-        {
           "type": "other_preprocessing_token",
           "named": true
         },
@@ -7312,10 +6441,6 @@
         },
         {
           "type": "string_literal",
-          "named": true
-        },
-        {
-          "type": "stringification",
           "named": true
         },
         {
@@ -7482,266 +6607,7 @@
       "required": false,
       "types": [
         {
-          "type": "additive_expression",
-          "named": true
-        },
-        {
-          "type": "and_expression",
-          "named": true
-        },
-        {
-          "type": "assignment_expression",
-          "named": true
-        },
-        {
-          "type": "cast_expression",
-          "named": true
-        },
-        {
-          "type": "cast_or_expression",
-          "named": true
-        },
-        {
-          "type": "comma_expression",
-          "named": true
-        },
-        {
-          "type": "compound_statement",
-          "named": true
-        },
-        {
-          "type": "conditional_expression",
-          "named": true
-        },
-        {
-          "type": "declaration",
-          "named": true
-        },
-        {
-          "type": "declaration_or_expression_statement",
-          "named": true
-        },
-        {
-          "type": "equality_expression",
-          "named": true
-        },
-        {
-          "type": "exclusive_or_expression",
-          "named": true
-        },
-        {
-          "type": "expression_statement",
-          "named": true
-        },
-        {
-          "type": "if_section",
-          "named": true
-        },
-        {
-          "type": "inclusive_or_expression",
-          "named": true
-        },
-        {
-          "type": "iteration_statement",
-          "named": true
-        },
-        {
-          "type": "jump_statement",
-          "named": true
-        },
-        {
-          "type": "labeled_statement",
-          "named": true
-        },
-        {
-          "type": "logical_and_expression",
-          "named": true
-        },
-        {
-          "type": "logical_or_expression",
-          "named": true
-        },
-        {
           "type": "macro_invocation_candidate",
-          "named": true
-        },
-        {
-          "type": "multiplicative_expression",
-          "named": true
-        },
-        {
-          "type": "postfix_expression",
-          "named": true
-        },
-        {
-          "type": "preprocessing_token",
-          "named": true
-        },
-        {
-          "type": "primary_expression",
-          "named": true
-        },
-        {
-          "type": "relational_expression",
-          "named": true
-        },
-        {
-          "type": "replacement_group",
-          "named": true
-        },
-        {
-          "type": "selection_statement",
-          "named": true
-        },
-        {
-          "type": "shift_expression",
-          "named": true
-        },
-        {
-          "type": "stringification",
-          "named": true
-        },
-        {
-          "type": "token_paste_operator",
-          "named": true
-        },
-        {
-          "type": "unary_expression",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "replacement_list",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "additive_expression",
-          "named": true
-        },
-        {
-          "type": "and_expression",
-          "named": true
-        },
-        {
-          "type": "assignment_expression",
-          "named": true
-        },
-        {
-          "type": "cast_expression",
-          "named": true
-        },
-        {
-          "type": "cast_or_expression",
-          "named": true
-        },
-        {
-          "type": "comma_expression",
-          "named": true
-        },
-        {
-          "type": "compound_statement",
-          "named": true
-        },
-        {
-          "type": "conditional_expression",
-          "named": true
-        },
-        {
-          "type": "declaration",
-          "named": true
-        },
-        {
-          "type": "declaration_fragment",
-          "named": true
-        },
-        {
-          "type": "declaration_or_expression",
-          "named": true
-        },
-        {
-          "type": "declaration_or_expression_statement",
-          "named": true
-        },
-        {
-          "type": "equality_expression",
-          "named": true
-        },
-        {
-          "type": "exclusive_or_expression",
-          "named": true
-        },
-        {
-          "type": "expression_statement",
-          "named": true
-        },
-        {
-          "type": "function_definition",
-          "named": true
-        },
-        {
-          "type": "if_section",
-          "named": true
-        },
-        {
-          "type": "inclusive_or_expression",
-          "named": true
-        },
-        {
-          "type": "initializer",
-          "named": true
-        },
-        {
-          "type": "iteration_statement",
-          "named": true
-        },
-        {
-          "type": "iteration_statement_fragment",
-          "named": true
-        },
-        {
-          "type": "jump_statement",
-          "named": true
-        },
-        {
-          "type": "jump_statement_fragment",
-          "named": true
-        },
-        {
-          "type": "label_or_bit_field",
-          "named": true
-        },
-        {
-          "type": "labeled_statement",
-          "named": true
-        },
-        {
-          "type": "labeled_statement_fragment",
-          "named": true
-        },
-        {
-          "type": "logical_and_expression",
-          "named": true
-        },
-        {
-          "type": "logical_or_expression",
-          "named": true
-        },
-        {
-          "type": "macro_invocation_candidate",
-          "named": true
-        },
-        {
-          "type": "multiplicative_expression",
-          "named": true
-        },
-        {
-          "type": "postfix_expression",
           "named": true
         },
         {
@@ -7753,31 +6619,7 @@
           "named": true
         },
         {
-          "type": "primary_expression",
-          "named": true
-        },
-        {
-          "type": "relational_expression",
-          "named": true
-        },
-        {
           "type": "replacement_group",
-          "named": true
-        },
-        {
-          "type": "selection_statement",
-          "named": true
-        },
-        {
-          "type": "selection_statement_fragment",
-          "named": true
-        },
-        {
-          "type": "shift_expression",
-          "named": true
-        },
-        {
-          "type": "static_assert_declaration_fragment",
           "named": true
         },
         {
@@ -7785,27 +6627,42 @@
           "named": true
         },
         {
-          "type": "struct_declaration",
+          "type": "token_paste_operator",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "replacement_list",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "macro_invocation_candidate",
           "named": true
         },
         {
-          "type": "struct_declaration_fragment",
+          "type": "pragma_operator",
+          "named": true
+        },
+        {
+          "type": "preprocessing_token",
+          "named": true
+        },
+        {
+          "type": "replacement_group",
+          "named": true
+        },
+        {
+          "type": "stringification",
           "named": true
         },
         {
           "type": "token_paste_operator",
-          "named": true
-        },
-        {
-          "type": "type_name",
-          "named": true
-        },
-        {
-          "type": "type_or_expression",
-          "named": true
-        },
-        {
-          "type": "unary_expression",
           "named": true
         }
       ]
@@ -7999,428 +6856,6 @@
           },
           {
             "type": "selection_statement",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
-    "type": "selection_statement_fragment",
-    "named": true,
-    "fields": {
-      "alternative": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "additive_expression",
-            "named": true
-          },
-          {
-            "type": "and_expression",
-            "named": true
-          },
-          {
-            "type": "assignment_expression",
-            "named": true
-          },
-          {
-            "type": "cast_expression",
-            "named": true
-          },
-          {
-            "type": "cast_or_expression",
-            "named": true
-          },
-          {
-            "type": "comma_expression",
-            "named": true
-          },
-          {
-            "type": "conditional_expression",
-            "named": true
-          },
-          {
-            "type": "equality_expression",
-            "named": true
-          },
-          {
-            "type": "exclusive_or_expression",
-            "named": true
-          },
-          {
-            "type": "if_section",
-            "named": true
-          },
-          {
-            "type": "inclusive_or_expression",
-            "named": true
-          },
-          {
-            "type": "iteration_statement_fragment",
-            "named": true
-          },
-          {
-            "type": "jump_statement_fragment",
-            "named": true
-          },
-          {
-            "type": "labeled_statement_fragment",
-            "named": true
-          },
-          {
-            "type": "logical_and_expression",
-            "named": true
-          },
-          {
-            "type": "logical_or_expression",
-            "named": true
-          },
-          {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
-            "type": "multiplicative_expression",
-            "named": true
-          },
-          {
-            "type": "postfix_expression",
-            "named": true
-          },
-          {
-            "type": "primary_expression",
-            "named": true
-          },
-          {
-            "type": "relational_expression",
-            "named": true
-          },
-          {
-            "type": "selection_statement_fragment",
-            "named": true
-          },
-          {
-            "type": "shift_expression",
-            "named": true
-          },
-          {
-            "type": "unary_expression",
-            "named": true
-          }
-        ]
-      },
-      "body": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "additive_expression",
-            "named": true
-          },
-          {
-            "type": "and_expression",
-            "named": true
-          },
-          {
-            "type": "assignment_expression",
-            "named": true
-          },
-          {
-            "type": "cast_expression",
-            "named": true
-          },
-          {
-            "type": "cast_or_expression",
-            "named": true
-          },
-          {
-            "type": "comma_expression",
-            "named": true
-          },
-          {
-            "type": "conditional_expression",
-            "named": true
-          },
-          {
-            "type": "equality_expression",
-            "named": true
-          },
-          {
-            "type": "exclusive_or_expression",
-            "named": true
-          },
-          {
-            "type": "if_section",
-            "named": true
-          },
-          {
-            "type": "inclusive_or_expression",
-            "named": true
-          },
-          {
-            "type": "iteration_statement_fragment",
-            "named": true
-          },
-          {
-            "type": "jump_statement_fragment",
-            "named": true
-          },
-          {
-            "type": "labeled_statement_fragment",
-            "named": true
-          },
-          {
-            "type": "logical_and_expression",
-            "named": true
-          },
-          {
-            "type": "logical_or_expression",
-            "named": true
-          },
-          {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
-            "type": "multiplicative_expression",
-            "named": true
-          },
-          {
-            "type": "postfix_expression",
-            "named": true
-          },
-          {
-            "type": "primary_expression",
-            "named": true
-          },
-          {
-            "type": "relational_expression",
-            "named": true
-          },
-          {
-            "type": "selection_statement_fragment",
-            "named": true
-          },
-          {
-            "type": "shift_expression",
-            "named": true
-          },
-          {
-            "type": "unary_expression",
-            "named": true
-          }
-        ]
-      },
-      "condition": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "additive_expression",
-            "named": true
-          },
-          {
-            "type": "and_expression",
-            "named": true
-          },
-          {
-            "type": "assignment_expression",
-            "named": true
-          },
-          {
-            "type": "cast_expression",
-            "named": true
-          },
-          {
-            "type": "cast_or_expression",
-            "named": true
-          },
-          {
-            "type": "comma_expression",
-            "named": true
-          },
-          {
-            "type": "conditional_expression",
-            "named": true
-          },
-          {
-            "type": "equality_expression",
-            "named": true
-          },
-          {
-            "type": "exclusive_or_expression",
-            "named": true
-          },
-          {
-            "type": "if_section",
-            "named": true
-          },
-          {
-            "type": "inclusive_or_expression",
-            "named": true
-          },
-          {
-            "type": "logical_and_expression",
-            "named": true
-          },
-          {
-            "type": "logical_or_expression",
-            "named": true
-          },
-          {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
-            "type": "multiplicative_expression",
-            "named": true
-          },
-          {
-            "type": "postfix_expression",
-            "named": true
-          },
-          {
-            "type": "primary_expression",
-            "named": true
-          },
-          {
-            "type": "relational_expression",
-            "named": true
-          },
-          {
-            "type": "shift_expression",
-            "named": true
-          },
-          {
-            "type": "unary_expression",
-            "named": true
-          }
-        ]
-      },
-      "consequence": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "additive_expression",
-            "named": true
-          },
-          {
-            "type": "and_expression",
-            "named": true
-          },
-          {
-            "type": "assignment_expression",
-            "named": true
-          },
-          {
-            "type": "cast_expression",
-            "named": true
-          },
-          {
-            "type": "cast_or_expression",
-            "named": true
-          },
-          {
-            "type": "comma_expression",
-            "named": true
-          },
-          {
-            "type": "compound_statement",
-            "named": true
-          },
-          {
-            "type": "conditional_expression",
-            "named": true
-          },
-          {
-            "type": "equality_expression",
-            "named": true
-          },
-          {
-            "type": "exclusive_or_expression",
-            "named": true
-          },
-          {
-            "type": "expression_statement",
-            "named": true
-          },
-          {
-            "type": "if_section",
-            "named": true
-          },
-          {
-            "type": "inclusive_or_expression",
-            "named": true
-          },
-          {
-            "type": "iteration_statement",
-            "named": true
-          },
-          {
-            "type": "iteration_statement_fragment",
-            "named": true
-          },
-          {
-            "type": "jump_statement",
-            "named": true
-          },
-          {
-            "type": "jump_statement_fragment",
-            "named": true
-          },
-          {
-            "type": "labeled_statement",
-            "named": true
-          },
-          {
-            "type": "labeled_statement_fragment",
-            "named": true
-          },
-          {
-            "type": "logical_and_expression",
-            "named": true
-          },
-          {
-            "type": "logical_or_expression",
-            "named": true
-          },
-          {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
-            "type": "multiplicative_expression",
-            "named": true
-          },
-          {
-            "type": "postfix_expression",
-            "named": true
-          },
-          {
-            "type": "primary_expression",
-            "named": true
-          },
-          {
-            "type": "relational_expression",
-            "named": true
-          },
-          {
-            "type": "selection_statement",
-            "named": true
-          },
-          {
-            "type": "selection_statement_fragment",
-            "named": true
-          },
-          {
-            "type": "shift_expression",
-            "named": true
-          },
-          {
-            "type": "unary_expression",
             "named": true
           }
         ]
@@ -8633,29 +7068,6 @@
     }
   },
   {
-    "type": "static_assert_declaration_fragment",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "constant_expression",
-          "named": true
-        },
-        {
-          "type": "macro_argument_separator",
-          "named": true
-        },
-        {
-          "type": "string_literal",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
     "type": "stdc_pragma",
     "named": true,
     "fields": {
@@ -8758,25 +7170,6 @@
         },
         {
           "type": "static_assert_declaration",
-          "named": true
-        },
-        {
-          "type": "struct_declarator_list",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "struct_declaration_fragment",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "specifier_qualifier_list",
           "named": true
         },
         {

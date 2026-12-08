@@ -22,7 +22,7 @@ Variadic macro replacement preserves stringizing, pasting and preprocessing numb
         (pp_number)))))
 
 ==================
-An escaped dollar inside a preprocessing number stays in one token
+An escaped dollar separates a preprocessing number from a following identifier
 ==================
 #define N 1\u0024p+7
 
@@ -33,7 +33,18 @@ An escaped dollar inside a preprocessing number stays in one token
     name: (identifier)
     replacement: (replacement_list
       (preprocessing_token
-        (pp_number)))))
+        (pp_number
+          constant: (integer_constant
+            (integer_digits))))
+      (preprocessing_token
+        (other_preprocessing_token))
+      (preprocessing_token
+        (identifier))
+      (preprocessing_token)
+      (preprocessing_token
+        (pp_number
+          constant: (integer_constant
+            (integer_digits)))))))
 
 ==================
 A character constant in a replacement list owns its spliced text and octal escape
@@ -47,7 +58,7 @@ A character constant in a replacement list owns its spliced text and octal escap
   (control_line
     name: (identifier)
     replacement: (replacement_list
-      (primary_expression
+      (preprocessing_token
         (character_constant
           (encoding_prefix)
           (character_content)
@@ -248,7 +259,7 @@ VALUE;
           (control_line
             name: (identifier)
             replacement: (replacement_list
-              (primary_expression
+              (preprocessing_token
                 (pp_number
                   constant: (integer_constant
                     (integer_digits))))))
@@ -466,10 +477,9 @@ int b
                     (endif_line)))))))))))
 
 ==================
-A macro loop can end at its condition and another begins after a lone brace
+A replacement groups matching brackets and preserves parameter references
 ==================
-#define RUN(x) do { use(x); } while (0)
-#define NEXT } if (x) return
+#define SQUARE(x) ((x) * (x))
 
 ---
 
@@ -479,27 +489,97 @@ A macro loop can end at its condition and another begins after a lone brace
     parameters: (macro_parameters
       (identifier))
     replacement: (replacement_list
-      (iteration_statement_fragment
-        body: (compound_statement
-          (declaration_or_expression_statement
-            (declaration_or_expression
-              (identifier)
-              (parenthesized_group
-                (declarator_or_expression
-                  (identifier
-                    (macro_parameter_reference)))))))
-        condition: (primary_expression
-          (pp_number
-            constant: (integer_constant
-              (integer_digits)))))))
+      (replacement_group
+        (replacement_group
+          (preprocessing_token
+            (identifier
+              (macro_parameter_reference))))
+        (preprocessing_token)
+        (replacement_group
+          (preprocessing_token
+            (identifier
+              (macro_parameter_reference))))))))
+
+==================
+A declaration and an unmatched brace remain preprocessing tokens on separate lines
+==================
+#define M int x;
+#define OPEN {
+#define CLOSE }
+
+---
+
+(translation_unit
   (control_line
     name: (identifier)
     replacement: (replacement_list
-      (preprocessing_token)
-      (selection_statement_fragment
-        condition: (primary_expression
-          (identifier))
-        consequence: (jump_statement_fragment)))))
+      (preprocessing_token
+        (identifier))
+      (preprocessing_token
+        (identifier))
+      (preprocessing_token)))
+  (control_line
+    name: (identifier)
+    replacement: (replacement_list
+      (preprocessing_token)))
+  (control_line
+    name: (identifier)
+    replacement: (replacement_list
+      (preprocessing_token))))
+
+==================
+A replacement keeps a standard macro spelling as an invocation candidate
+==================
+#define READ va_arg(ap, int)
+
+---
+
+(translation_unit
+  (control_line
+    name: (identifier)
+    replacement: (replacement_list
+      (macro_invocation_candidate
+        name: (identifier)
+        arguments: (macro_argument_list
+          (macro_argument
+            (preprocessing_token
+              (identifier)))
+          (macro_argument
+            (preprocessing_token
+              (identifier))))))))
+
+==================
+A loop spelling preserves a brace group and calls in preprocessing order
+==================
+#define RUN(x) do { use(x); } while (0)
+
+---
+
+(translation_unit
+  (control_line
+    name: (identifier)
+    parameters: (macro_parameters
+      (identifier))
+    replacement: (replacement_list
+      (preprocessing_token
+        (identifier))
+      (replacement_group
+        (macro_invocation_candidate
+          name: (identifier)
+          arguments: (macro_argument_list
+            (macro_argument
+              (preprocessing_token
+                (identifier
+                  (macro_parameter_reference))))))
+        (preprocessing_token))
+      (macro_invocation_candidate
+        name: (identifier)
+        arguments: (macro_argument_list
+          (macro_argument
+            (preprocessing_token
+              (pp_number
+                constant: (integer_constant
+                  (integer_digits))))))))))
 
 ==================
 Stringification checks this definition's parameters and keeps a paste chain flat
@@ -582,9 +662,11 @@ A replacement call inside a bracket group owns its unmatched bracket argument
         (macro_invocation_candidate
           name: (identifier)
           arguments: (macro_argument_list
-            (macro_argument)
             (macro_argument
-              (identifier))))))))
+              (preprocessing_token))
+            (macro_argument
+              (preprocessing_token
+                (identifier)))))))))
 
 ==================
 Only an adjacent parenthesis starts macro parameters
@@ -605,22 +687,22 @@ Only an adjacent parenthesis starts macro parameters
   (control_line
     name: (identifier)
     replacement: (replacement_list
-      (primary_expression
-        (primary_expression
+      (replacement_group
+        (preprocessing_token
           (identifier)))))
   (control_line
     name: (identifier)
     (comment)
     replacement: (replacement_list
-      (primary_expression
-        (primary_expression
+      (replacement_group
+        (preprocessing_token
           (identifier)))))
   (control_line
     name: (identifier)
     parameters: (macro_parameters
       (identifier))
     replacement: (replacement_list
-      (declaration_or_expression
+      (preprocessing_token
         (identifier
           (macro_parameter_reference))))))
 
