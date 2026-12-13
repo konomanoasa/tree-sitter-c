@@ -15,17 +15,18 @@ function point(source, index) {
   };
 }
 
-export function editTree(tree, source, index, oldLength, replacement) {
-  const oldEnd = index + oldLength;
-  const newEnd = index + replacement.length;
-  const updated = source.slice(0, index) + replacement + source.slice(oldEnd);
+export function editTree(tree, source, startIndex, deleteCount, insert) {
+  const oldEndIndex = startIndex + deleteCount;
+  const newEndIndex = startIndex + insert.length;
+  const updated =
+    source.slice(0, startIndex) + insert + source.slice(oldEndIndex);
   tree.edit({
-    startIndex: index,
-    oldEndIndex: oldEnd,
-    newEndIndex: newEnd,
-    startPosition: point(source, index),
-    oldEndPosition: point(source, oldEnd),
-    newEndPosition: point(updated, newEnd),
+    startIndex,
+    oldEndIndex,
+    newEndIndex,
+    startPosition: point(source, startIndex),
+    oldEndPosition: point(source, oldEndIndex),
+    newEndPosition: point(updated, newEndIndex),
   });
   return updated;
 }

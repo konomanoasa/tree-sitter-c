@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
   assertMetadata,
+  execute,
   packageName,
   referencePlatform,
   root,
@@ -101,7 +102,14 @@ test("sdist, wheel and npm archives install the public Python binding in isolate
         ["pip", "install", "--python", executable, archive, runtime],
         directory,
       );
-      run(executable, ["-I", join(root, "test/bindings.test.py")], directory);
+      const result = execute(
+        executable,
+        ["-I", join(root, "test/bindings.test.py")],
+        directory,
+        0,
+      );
+      assert.match(result.stderr, /^Ran [1-9][0-9]* tests? in /m);
+      assert.match(result.stderr, /^OK$/m);
       run(
         executable,
         [

@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { npmArchive, root, run, runNpm } from "../support/build.js";
+import { packNpmArchive, root, run, runNpm } from "../support/build.js";
 
 test("npm archives build installable Node.js bindings with their public API", () => {
   const temporaryRoot =
@@ -12,7 +18,9 @@ test("npm archives build installable Node.js bindings with their public API", ()
       : tmpdir();
   const directory = mkdtempSync(join(temporaryRoot, "node-"));
   try {
-    const archive = npmArchive(directory);
+    const archive = realpathSync(
+      join(directory, packNpmArchive(directory).filename),
+    );
     writeFileSync(
       join(directory, "package.json"),
       JSON.stringify({

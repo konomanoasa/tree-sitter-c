@@ -1,6 +1,6 @@
 AlignAfterOpenBracket: DontAlign
-AlignOperands: DontAlign
 AlignEscapedNewlines: DontAlign
+AlignOperands: DontAlign
 AllowAllArgumentsOnNextLine: false
 AllowAllParametersOfDeclarationOnNextLine: false
 AllowShortFunctionsOnASingleLine: Empty
@@ -14,11 +14,11 @@ BreakAfterOpenBracketBracedList: true
 BreakAfterOpenBracketFunction: true
 BreakAfterOpenBracketIf: true
 BreakAfterOpenBracketLoop: true
-BreakBinaryOperations: RespectPrecedence
 BreakBeforeCloseBracketBracedList: true
 BreakBeforeCloseBracketFunction: true
 BreakBeforeCloseBracketIf: true
 BreakBeforeCloseBracketLoop: true
+BreakBinaryOperations: RespectPrecedence
 BreakStringLiterals: false
 ContinuationIndentWidth: 2
 FixNamespaceComments: false

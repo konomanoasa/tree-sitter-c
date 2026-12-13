@@ -16,8 +16,8 @@
   ],
   "metadata": {
     "version": "0.5.0",
-    "license": "MIT",
     "description": "Tree-sitter grammar for C.",
+    "license": "MIT",
     "links": {
       "repository": "https://github.com/konomanoasa/tree-sitter-c"
     }

@@ -8,18 +8,19 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
-  assertArchiveGrammars,
-  checkGenerated,
   configuration,
+  execute,
   referencePlatform,
   root,
+  run,
   unpackNpmArchive,
 } from "./support/build.js";
 
@@ -51,6 +52,15 @@ test("npm metadata matches the grammar and license", {
     [["c", "source.c", "queries/highlights.scm"]],
   );
 });
+
+function checkGenerated(directory, expectedStatus) {
+  return execute(
+    process.execPath,
+    ["scripts/check-generated.js"],
+    directory,
+    expectedStatus,
+  ).stderr;
+}
 
 test("generation reports stale and missing files without rewriting them", {
   skip: !referencePlatform,
@@ -192,6 +202,37 @@ syncBuiltinESMExports();
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+function assertArchiveGrammars(source, directory) {
+  const generated = join(directory, "generated");
+  const cliPackage = dirname(
+    fileURLToPath(import.meta.resolve("tree-sitter-cli/package.json")),
+  );
+  const modules = join(directory, "node_modules");
+  mkdirSync(modules);
+  symlinkSync(cliPackage, join(modules, "tree-sitter-cli"), "junction");
+  run(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      "import { generateParsers } from './scripts/tree-sitter.js'; generateParsers(process.argv[1]);",
+      generated,
+    ],
+    source,
+  );
+  for (const { path } of configuration.grammars) {
+    for (const file of ["grammar.json", "node-types.json", "parser.c"]) {
+      const relative = join(path, "src", file);
+      assert.ok(
+        readFileSync(join(generated, relative)).equals(
+          readFileSync(join(source, relative)),
+        ),
+        `npm archive differs after generation: ${relative}`,
+      );
+    }
+  }
+}
 
 test("npm archives contain reproducible grammars for every language", () => {
   const directory = mkdtempSync(join(tmpdir(), "grammar-dist-"));
