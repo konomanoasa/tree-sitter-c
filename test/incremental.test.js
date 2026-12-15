@@ -25,7 +25,17 @@ const nestedBranches = "#if BODY\n#if META\n#pragma n\n#endif\n".repeat(
 
 const histories = [
   {
-    name: "editing pragma operands and boundaries preserves replacement and argument ownership",
+    name: "an intervening pragma switches between an operator and tokens when an operand changes",
+    source: 'int v = F _Pragma("p") (x); int after;',
+    edits: [
+      { remove: "(x)", insert: "(int)", hasError: false },
+      { remove: '_Pragma("p")', insert: "/*gap*/", hasError: false },
+      { remove: "/*gap*/", insert: '_Pragma("p")', hasError: false },
+      { remove: "(int)", insert: "(x)", hasError: false },
+    ],
+  },
+  {
+    name: "editing _Pragma text preserves nested groups and the replacement boundary",
     source:
       '#define M F(a _Pragma("p") + b, int) _Pragma("q") /*tail*/\nint after;',
     edits: [
@@ -38,7 +48,7 @@ const histories = [
     ],
   },
   {
-    name: "editing nested macro arguments and an unpaired replacement tail matches a fresh parse",
+    name: "edits to nested file-scope groups and an unpaired replacement tail match a fresh parse",
     source: "#define M (T) (a+) (\nF(G(H((x) @ y)))\nint after;",
     edits: [
       { remove: "(a+) (", insert: "(a+)", hasError: false },
@@ -48,7 +58,7 @@ const histories = [
     ],
   },
   {
-    name: "editing a replacement changes the tokens and nested calls within an argument",
+    name: "editing a replacement changes the tokens within nested groups",
     source: "#define M F(G(a, int) + 1, int)\nint after;",
     edits: [
       { remove: "+ 1", insert: "+ @", hasError: false },
@@ -68,7 +78,7 @@ const histories = [
     ],
   },
   {
-    name: "adding a name before a group changes the ownership of commas and brackets",
+    name: "adding a name before a group preserves its nested commas and brackets",
     source: "#define M (a[i,j], (b,c), {d,e})\nint after;",
     edits: [
       { remove: "M (", insert: "M F(", hasError: false },
@@ -100,7 +110,7 @@ const histories = [
     ],
   },
   {
-    name: "editing unmatched brackets inside nested replacement calls preserves preprocessing argument boundaries",
+    name: "editing unmatched brackets restores only balanced replacement groups",
     source: "#define M [F(G([,x),},int)]\nint after;",
     edits: [
       { remove: "int)]\n", insert: "int)\n", hasError: false },
@@ -112,7 +122,7 @@ const histories = [
     ],
   },
   {
-    name: "editing nested candidate arguments restores the enclosing argument boundaries",
+    name: "editing a nested replacement restores the enclosing group boundaries",
     source: "#define M F(G(a+1,int),int)\nint after;",
     edits: [
       { remove: "a+1", insert: "a[i,j]", hasError: false },
@@ -125,7 +135,7 @@ const histories = [
     ],
   },
   {
-    name: "edits to an enclosing call move preprocessing separators between nested argument lists",
+    name: "commas inside brackets and braces stay in their groups as the enclosing expression changes",
     source: "int x=OUT(H((T*)p,a[(i,j),k],G((S){1,2})),int);",
     edits: [
       { remove: "[(i,j),k]", insert: "[(i,j)]", hasError: false },
@@ -147,7 +157,7 @@ const histories = [
     ],
   },
   {
-    name: "renaming a parameter updates its references in calls and token sequences",
+    name: "renaming a parameter updates its references inside and outside groups",
     source: "#define F(x, ...) v.x + x(y) + y(x) + __VA_ARGS__\nint x;\n",
     edits: [
       { remove: "F(x,", insert: "F(y,", hasError: false },
@@ -174,7 +184,7 @@ const histories = [
     ],
   },
   {
-    name: "edits on both sides of a replacement semicolon retain calls and paste operators",
+    name: "edits on both sides of a replacement semicolon retain groups and paste operators",
     source: "#define M (T)(f(x))(_Atomic(int))+c; if (x)\nint after;",
     edits: [
       { remove: "if (x)", insert: "@", hasError: false },
@@ -225,7 +235,7 @@ const histories = [
     ],
   },
   {
-    name: "editing an array designator transfers its comma between C and preprocessing arguments",
+    name: "editing an array designator switches between an initializer and preprocessing groups",
     source: "int g(void){return f(v, (T)(A){[i]=2,3});}",
     edits: [
       { remove: "[i]", insert: "[i,j]", hasError: false },
@@ -247,7 +257,7 @@ const histories = [
     ],
   },
   {
-    name: "a trailing macro argument changes the ownership of the compound literal comma",
+    name: "a trailing type switches a compound literal to preprocessing groups",
     source: "int x = H((S){1,2});",
     edits: [
       { remove: "2})", insert: "2},int)", hasError: false },
@@ -255,7 +265,7 @@ const histories = [
     ],
   },
   {
-    name: "changing the start of a replacement swaps a call for a parenthesized group",
+    name: "removing a leading identifier preserves the following replacement group",
     source: "#define M F(T[2])T\nint after;",
     edits: [
       { remove: ")T", insert: ") + T", hasError: false },
@@ -266,7 +276,7 @@ const histories = [
     ],
   },
   {
-    name: "adjacent replacement calls keep separate argument lists after edits",
+    name: "adjacent replacement groups stay separate after edits",
     source: "#define M X((S){1,2}, a) X(b)\nint after;\n",
     edits: [
       { remove: " X(b)", insert: "", hasError: false },
@@ -333,7 +343,7 @@ const histories = [
     ],
   },
   {
-    name: "moving a standard macro and an ordinary call across the end of a directive restores C roles",
+    name: "moving va_arg and a call across the end of a directive restores C roles",
     source: "#define M va_arg(ap, int) + f(a+b);\nint after;",
     edits: [
       { remove: "#define M ", insert: "int v=", hasError: false },
@@ -343,7 +353,7 @@ const histories = [
     ],
   },
   {
-    name: "editing a preprocessor call preserves its arguments across incomplete conditions",
+    name: "edits to an incomplete preprocessor condition preserve balanced groups",
     source: "#if (defined(X) && F(a+1, int))\n#endif\nint after;\n",
     edits: [
       { remove: "a+1", insert: "+", hasError: false },
@@ -355,7 +365,25 @@ const histories = [
     ],
   },
   {
-    name: "editing separators, nested parentheses and closing delimiters switches between calls and macro candidates",
+    name: "changing a nested argument under sizeof restores the outer C call or token sequence",
+    source: "int r = sizeof(F(G(,), 1)); int after;",
+    edits: [
+      { remove: "G(,)", insert: "G(0)", hasError: false },
+      { remove: "G(0)", insert: "G(,)", hasError: false },
+    ],
+  },
+  {
+    name: "an empty nested argument changes the entire outer expression to preprocessing tokens and back",
+    source: "int r = F(G(x), y); int after;",
+    edits: [
+      { remove: "G(x)", insert: "G(,)", hasError: false },
+      { remove: "G(,)", insert: "G(x)", hasError: false },
+      { remove: "G(x)", insert: "if(x)", hasError: false },
+      { remove: "if(x)", insert: "G(x)", hasError: false },
+    ],
+  },
+  {
+    name: "editing separators and parentheses switches between calls and preprocessing tokens",
     source: "int f(){return F(p->x);} int after;",
     edits: [
       { remove: "F(p->x)", insert: "F(p->x))", hasError: true },
@@ -448,7 +476,7 @@ const histories = [
     ],
   },
   {
-    name: "changing an offsetof type or callee reclassifies the member designator and preserves the following declaration",
+    name: "editing the first offsetof operand switches between groups and a C argument list",
     source: "int n=offsetof(struct S, a[1].x); int after;",
     edits: [
       { remove: "struct S", insert: "T", hasError: false },

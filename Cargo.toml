@@ -31,7 +31,7 @@ path = "test/bindings.test.rs"
 tree-sitter-language = "=0.1.9"
 
 [dev-dependencies]
-tree-sitter = "=0.27.2"
+tree-sitter = "=0.27.3"
 
 [build-dependencies]
 cc = "=1.14.0"

@@ -218,9 +218,6 @@
     (identifier) @function.call)
   "(")
 
-(macro_invocation_candidate
-  name: (identifier) @function.call)
-
 (identifier
   (macro_parameter_reference)) @variable.parameter
 
@@ -257,8 +254,10 @@
   "line"
   "error"
   "pragma"
-  "_Pragma"
 ] @keyword.directive
+
+(pragma_operator
+  "_Pragma" @keyword.directive)
 
 [
   "define"

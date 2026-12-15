@@ -51,10 +51,6 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
@@ -63,7 +59,15 @@
             "named": true
           },
           {
+            "type": "pp_group",
+            "named": true
+          },
+          {
             "type": "pp_number",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -115,10 +119,6 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
@@ -127,7 +127,15 @@
             "named": true
           },
           {
+            "type": "pp_group",
+            "named": true
+          },
+          {
             "type": "pp_number",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -210,10 +218,6 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
@@ -222,7 +226,15 @@
             "named": true
           },
           {
+            "type": "pp_group",
+            "named": true
+          },
+          {
             "type": "pp_number",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -286,10 +298,6 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
@@ -298,7 +306,15 @@
             "named": true
           },
           {
+            "type": "pp_group",
+            "named": true
+          },
+          {
             "type": "pp_number",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -378,27 +394,15 @@
           "named": true
         },
         {
-          "type": "macro_argument_separator",
-          "named": true
-        },
-        {
-          "type": "macro_invocation_candidate",
-          "named": true
-        },
-        {
-          "type": "member_designator",
-          "named": true
-        },
-        {
-          "type": "member_designator_or_expression",
-          "named": true
-        },
-        {
           "type": "multiplicative_expression",
           "named": true
         },
         {
           "type": "postfix_expression",
+          "named": true
+        },
+        {
+          "type": "pp_tokens",
           "named": true
         },
         {
@@ -411,14 +415,6 @@
         },
         {
           "type": "shift_expression",
-          "named": true
-        },
-        {
-          "type": "type_name",
-          "named": true
-        },
-        {
-          "type": "type_or_expression",
           "named": true
         },
         {
@@ -437,11 +433,11 @@
         "required": true,
         "types": [
           {
-            "type": "macro_invocation_candidate",
+            "type": "postfix_expression",
             "named": true
           },
           {
-            "type": "postfix_expression",
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -553,15 +549,15 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
           {
             "type": "postfix_expression",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -652,10 +648,6 @@
           "named": true
         },
         {
-          "type": "macro_invocation_candidate",
-          "named": true
-        },
-        {
           "type": "multiplicative_expression",
           "named": true
         },
@@ -664,94 +656,7 @@
           "named": true
         },
         {
-          "type": "primary_expression",
-          "named": true
-        },
-        {
-          "type": "relational_expression",
-          "named": true
-        },
-        {
-          "type": "shift_expression",
-          "named": true
-        },
-        {
-          "type": "unary_expression",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "call_or_macro_argument_list",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "additive_expression",
-          "named": true
-        },
-        {
-          "type": "and_expression",
-          "named": true
-        },
-        {
-          "type": "assignment_expression",
-          "named": true
-        },
-        {
-          "type": "cast_expression",
-          "named": true
-        },
-        {
-          "type": "cast_or_expression",
-          "named": true
-        },
-        {
-          "type": "conditional_expression",
-          "named": true
-        },
-        {
-          "type": "equality_expression",
-          "named": true
-        },
-        {
-          "type": "exclusive_or_expression",
-          "named": true
-        },
-        {
-          "type": "if_section",
-          "named": true
-        },
-        {
-          "type": "inclusive_or_expression",
-          "named": true
-        },
-        {
-          "type": "logical_and_expression",
-          "named": true
-        },
-        {
-          "type": "logical_or_expression",
-          "named": true
-        },
-        {
-          "type": "macro_argument_separator",
-          "named": true
-        },
-        {
-          "type": "macro_invocation_candidate",
-          "named": true
-        },
-        {
-          "type": "multiplicative_expression",
-          "named": true
-        },
-        {
-          "type": "postfix_expression",
+          "type": "pp_tokens",
           "named": true
         },
         {
@@ -790,11 +695,11 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
+            "type": "postfix_expression",
             "named": true
           },
           {
-            "type": "postfix_expression",
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -836,15 +741,15 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "parenthesized_group",
             "named": true
           },
           {
             "type": "postfix_expression",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -992,15 +897,15 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
           {
             "type": "postfix_expression",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -1028,10 +933,6 @@
           {
             "type": ",",
             "named": false
-          },
-          {
-            "type": "macro_argument_separator",
-            "named": true
           }
         ]
       },
@@ -1084,15 +985,15 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
           {
             "type": "postfix_expression",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -1223,10 +1124,6 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
@@ -1235,7 +1132,15 @@
             "named": true
           },
           {
+            "type": "pp_group",
+            "named": true
+          },
+          {
             "type": "pp_number",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -1309,10 +1214,6 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
@@ -1321,7 +1222,15 @@
             "named": true
           },
           {
+            "type": "pp_group",
+            "named": true
+          },
+          {
             "type": "pp_number",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -1411,10 +1320,6 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
@@ -1423,7 +1328,15 @@
             "named": true
           },
           {
+            "type": "pp_group",
+            "named": true
+          },
+          {
             "type": "pp_number",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -1495,15 +1408,15 @@
           "named": true
         },
         {
-          "type": "macro_invocation_candidate",
-          "named": true
-        },
-        {
           "type": "multiplicative_expression",
           "named": true
         },
         {
           "type": "postfix_expression",
+          "named": true
+        },
+        {
+          "type": "pp_tokens",
           "named": true
         },
         {
@@ -1745,14 +1658,6 @@
           "named": true
         },
         {
-          "type": "macro_argument_separator",
-          "named": true
-        },
-        {
-          "type": "macro_invocation_candidate",
-          "named": true
-        },
-        {
           "type": "multiplicative_expression",
           "named": true
         },
@@ -1762,6 +1667,10 @@
         },
         {
           "type": "postfix_expression",
+          "named": true
+        },
+        {
+          "type": "pp_tokens",
           "named": true
         },
         {
@@ -2023,15 +1932,15 @@
           "named": true
         },
         {
-          "type": "macro_invocation_candidate",
-          "named": true
-        },
-        {
           "type": "multiplicative_expression",
           "named": true
         },
         {
           "type": "postfix_expression",
+          "named": true
+        },
+        {
+          "type": "pp_tokens",
           "named": true
         },
         {
@@ -2193,15 +2102,15 @@
           "named": true
         },
         {
-          "type": "macro_invocation_candidate",
-          "named": true
-        },
-        {
           "type": "multiplicative_expression",
           "named": true
         },
         {
           "type": "postfix_expression",
+          "named": true
+        },
+        {
+          "type": "pp_tokens",
           "named": true
         },
         {
@@ -2371,14 +2280,6 @@
           "named": true
         },
         {
-          "type": "macro_argument_separator",
-          "named": true
-        },
-        {
-          "type": "macro_invocation_candidate",
-          "named": true
-        },
-        {
           "type": "multiplicative_expression",
           "named": true
         },
@@ -2400,6 +2301,10 @@
         },
         {
           "type": "postfix_expression",
+          "named": true
+        },
+        {
+          "type": "pp_tokens",
           "named": true
         },
         {
@@ -2586,14 +2491,6 @@
           "named": true
         },
         {
-          "type": "macro_argument_separator",
-          "named": true
-        },
-        {
-          "type": "macro_invocation_candidate",
-          "named": true
-        },
-        {
           "type": "multiplicative_expression",
           "named": true
         },
@@ -2615,6 +2512,10 @@
         },
         {
           "type": "postfix_expression",
+          "named": true
+        },
+        {
+          "type": "pp_tokens",
           "named": true
         },
         {
@@ -2689,15 +2590,11 @@
       }
     },
     "children": {
-      "multiple": true,
+      "multiple": false,
       "required": false,
       "types": [
         {
           "type": "enumerator_list",
-          "named": true
-        },
-        {
-          "type": "macro_argument_separator",
           "named": true
         }
       ]
@@ -2744,10 +2641,6 @@
         {
           "type": "if_section",
           "named": true
-        },
-        {
-          "type": "macro_argument_separator",
-          "named": true
         }
       ]
     }
@@ -2789,10 +2682,6 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
@@ -2801,7 +2690,15 @@
             "named": true
           },
           {
+            "type": "pp_group",
+            "named": true
+          },
+          {
             "type": "pp_number",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -2865,10 +2762,6 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
@@ -2877,7 +2770,15 @@
             "named": true
           },
           {
+            "type": "pp_group",
+            "named": true
+          },
+          {
             "type": "pp_number",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -2945,10 +2846,6 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
@@ -2957,7 +2854,15 @@
             "named": true
           },
           {
+            "type": "pp_group",
+            "named": true
+          },
+          {
             "type": "pp_number",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -3025,10 +2930,6 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
@@ -3037,7 +2938,15 @@
             "named": true
           },
           {
+            "type": "pp_group",
+            "named": true
+          },
+          {
             "type": "pp_number",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -3148,15 +3057,15 @@
           "named": true
         },
         {
-          "type": "macro_invocation_candidate",
-          "named": true
-        },
-        {
           "type": "multiplicative_expression",
           "named": true
         },
         {
           "type": "postfix_expression",
+          "named": true
+        },
+        {
+          "type": "pp_tokens",
           "named": true
         },
         {
@@ -3294,10 +3203,6 @@
         {
           "type": "if_section",
           "named": true
-        },
-        {
-          "type": "macro_argument_separator",
-          "named": true
         }
       ]
     }
@@ -3365,15 +3270,15 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
           {
             "type": "postfix_expression",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -3449,15 +3354,15 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
           {
             "type": "postfix_expression",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -3480,15 +3385,11 @@
       }
     },
     "children": {
-      "multiple": true,
+      "multiple": false,
       "required": true,
       "types": [
         {
           "type": "generic_assoc_list",
-          "named": true
-        },
-        {
-          "type": "macro_argument_separator",
           "named": true
         }
       ]
@@ -3657,14 +3558,6 @@
           "named": true
         },
         {
-          "type": "macro_argument_separator",
-          "named": true
-        },
-        {
-          "type": "macro_invocation_candidate",
-          "named": true
-        },
-        {
           "type": "multiplicative_expression",
           "named": true
         },
@@ -3686,6 +3579,10 @@
         },
         {
           "type": "postfix_expression",
+          "named": true
+        },
+        {
+          "type": "pp_tokens",
           "named": true
         },
         {
@@ -3816,10 +3713,6 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
@@ -3828,7 +3721,15 @@
             "named": true
           },
           {
+            "type": "pp_group",
+            "named": true
+          },
+          {
             "type": "pp_number",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -3900,10 +3801,6 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
@@ -3912,7 +3809,15 @@
             "named": true
           },
           {
+            "type": "pp_group",
+            "named": true
+          },
+          {
             "type": "pp_number",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -3976,10 +3881,6 @@
         {
           "type": "init_declarator",
           "named": true
-        },
-        {
-          "type": "macro_argument_separator",
-          "named": true
         }
       ]
     }
@@ -3989,7 +3890,7 @@
     "named": true,
     "fields": {},
     "children": {
-      "multiple": true,
+      "multiple": false,
       "required": true,
       "types": [
         {
@@ -4045,19 +3946,15 @@
           "named": true
         },
         {
-          "type": "macro_argument_separator",
-          "named": true
-        },
-        {
-          "type": "macro_invocation_candidate",
-          "named": true
-        },
-        {
           "type": "multiplicative_expression",
           "named": true
         },
         {
           "type": "postfix_expression",
+          "named": true
+        },
+        {
+          "type": "pp_tokens",
           "named": true
         },
         {
@@ -4097,10 +3994,6 @@
         },
         {
           "type": "initializer",
-          "named": true
-        },
-        {
-          "type": "macro_argument_separator",
           "named": true
         }
       ]
@@ -4228,15 +4121,15 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
           {
             "type": "postfix_expression",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -4322,15 +4215,15 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
           {
             "type": "postfix_expression",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -4408,15 +4301,15 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
           {
             "type": "postfix_expression",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -4510,15 +4403,15 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
           {
             "type": "postfix_expression",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -4648,10 +4541,6 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
@@ -4660,7 +4549,15 @@
             "named": true
           },
           {
+            "type": "pp_group",
+            "named": true
+          },
+          {
             "type": "pp_number",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -4736,10 +4633,6 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
@@ -4748,7 +4641,15 @@
             "named": true
           },
           {
+            "type": "pp_group",
+            "named": true
+          },
+          {
             "type": "pp_number",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -4828,10 +4729,6 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
@@ -4840,7 +4737,15 @@
             "named": true
           },
           {
+            "type": "pp_group",
+            "named": true
+          },
+          {
             "type": "pp_number",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -4920,10 +4825,6 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
@@ -4932,7 +4833,15 @@
             "named": true
           },
           {
+            "type": "pp_group",
+            "named": true
+          },
+          {
             "type": "pp_number",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -4949,91 +4858,6 @@
           },
           {
             "type": "unary_expression",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
-    "type": "macro_argument",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "defined_expression",
-          "named": true
-        },
-        {
-          "type": "macro_invocation_candidate",
-          "named": true
-        },
-        {
-          "type": "macro_parenthesized_tokens",
-          "named": true
-        },
-        {
-          "type": "pragma_operator",
-          "named": true
-        },
-        {
-          "type": "preprocessing_token",
-          "named": true
-        },
-        {
-          "type": "stringification",
-          "named": true
-        },
-        {
-          "type": "token_paste_operator",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "macro_argument_list",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "macro_argument",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "macro_argument_separator",
-    "named": true,
-    "fields": {}
-  },
-  {
-    "type": "macro_invocation_candidate",
-    "named": true,
-    "fields": {
-      "arguments": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "macro_argument_list",
-            "named": true
-          }
-        ]
-      },
-      "name": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "identifier",
             "named": true
           }
         ]
@@ -5047,287 +4871,6 @@
     "children": {
       "multiple": true,
       "required": false,
-      "types": [
-        {
-          "type": "identifier",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "macro_parenthesized_tokens",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "defined_expression",
-          "named": true
-        },
-        {
-          "type": "macro_invocation_candidate",
-          "named": true
-        },
-        {
-          "type": "macro_parenthesized_tokens",
-          "named": true
-        },
-        {
-          "type": "pragma_operator",
-          "named": true
-        },
-        {
-          "type": "preprocessing_token",
-          "named": true
-        },
-        {
-          "type": "stringification",
-          "named": true
-        },
-        {
-          "type": "token_paste_operator",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "member_designator",
-    "named": true,
-    "fields": {
-      "index": {
-        "multiple": true,
-        "required": false,
-        "types": [
-          {
-            "type": "additive_expression",
-            "named": true
-          },
-          {
-            "type": "and_expression",
-            "named": true
-          },
-          {
-            "type": "assignment_expression",
-            "named": true
-          },
-          {
-            "type": "cast_expression",
-            "named": true
-          },
-          {
-            "type": "cast_or_expression",
-            "named": true
-          },
-          {
-            "type": "comma_expression",
-            "named": true
-          },
-          {
-            "type": "conditional_expression",
-            "named": true
-          },
-          {
-            "type": "equality_expression",
-            "named": true
-          },
-          {
-            "type": "exclusive_or_expression",
-            "named": true
-          },
-          {
-            "type": "if_section",
-            "named": true
-          },
-          {
-            "type": "inclusive_or_expression",
-            "named": true
-          },
-          {
-            "type": "logical_and_expression",
-            "named": true
-          },
-          {
-            "type": "logical_or_expression",
-            "named": true
-          },
-          {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
-            "type": "multiplicative_expression",
-            "named": true
-          },
-          {
-            "type": "postfix_expression",
-            "named": true
-          },
-          {
-            "type": "primary_expression",
-            "named": true
-          },
-          {
-            "type": "relational_expression",
-            "named": true
-          },
-          {
-            "type": "shift_expression",
-            "named": true
-          },
-          {
-            "type": "unary_expression",
-            "named": true
-          }
-        ]
-      },
-      "member": {
-        "multiple": true,
-        "required": true,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      },
-      "operator": {
-        "multiple": true,
-        "required": false,
-        "types": [
-          {
-            "type": "->",
-            "named": false
-          },
-          {
-            "type": ".",
-            "named": false
-          }
-        ]
-      }
-    }
-  },
-  {
-    "type": "member_designator_or_expression",
-    "named": true,
-    "fields": {
-      "index": {
-        "multiple": true,
-        "required": false,
-        "types": [
-          {
-            "type": "additive_expression",
-            "named": true
-          },
-          {
-            "type": "and_expression",
-            "named": true
-          },
-          {
-            "type": "assignment_expression",
-            "named": true
-          },
-          {
-            "type": "cast_expression",
-            "named": true
-          },
-          {
-            "type": "cast_or_expression",
-            "named": true
-          },
-          {
-            "type": "comma_expression",
-            "named": true
-          },
-          {
-            "type": "conditional_expression",
-            "named": true
-          },
-          {
-            "type": "equality_expression",
-            "named": true
-          },
-          {
-            "type": "exclusive_or_expression",
-            "named": true
-          },
-          {
-            "type": "if_section",
-            "named": true
-          },
-          {
-            "type": "inclusive_or_expression",
-            "named": true
-          },
-          {
-            "type": "logical_and_expression",
-            "named": true
-          },
-          {
-            "type": "logical_or_expression",
-            "named": true
-          },
-          {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
-            "type": "multiplicative_expression",
-            "named": true
-          },
-          {
-            "type": "postfix_expression",
-            "named": true
-          },
-          {
-            "type": "primary_expression",
-            "named": true
-          },
-          {
-            "type": "relational_expression",
-            "named": true
-          },
-          {
-            "type": "shift_expression",
-            "named": true
-          },
-          {
-            "type": "unary_expression",
-            "named": true
-          }
-        ]
-      },
-      "member": {
-        "multiple": true,
-        "required": false,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      },
-      "operator": {
-        "multiple": true,
-        "required": false,
-        "types": [
-          {
-            "type": "->",
-            "named": false
-          },
-          {
-            "type": ".",
-            "named": false
-          }
-        ]
-      }
-    },
-    "children": {
-      "multiple": false,
-      "required": true,
       "types": [
         {
           "type": "identifier",
@@ -5365,10 +4908,6 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
@@ -5377,7 +4916,15 @@
             "named": true
           },
           {
+            "type": "pp_group",
+            "named": true
+          },
+          {
             "type": "pp_number",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -5433,15 +4980,19 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "postfix_expression",
             "named": true
           },
           {
+            "type": "pp_group",
+            "named": true
+          },
+          {
             "type": "pp_number",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -5524,10 +5075,6 @@
           "named": true
         },
         {
-          "type": "macro_invocation_candidate",
-          "named": true
-        },
-        {
           "type": "multiplicative_expression",
           "named": true
         },
@@ -5541,6 +5088,10 @@
         },
         {
           "type": "postfix_expression",
+          "named": true
+        },
+        {
+          "type": "pp_tokens",
           "named": true
         },
         {
@@ -5652,10 +5203,6 @@
         {
           "type": "if_section",
           "named": true
-        },
-        {
-          "type": "macro_argument_separator",
-          "named": true
         }
       ]
     }
@@ -5670,10 +5217,6 @@
       "types": [
         {
           "type": "if_section",
-          "named": true
-        },
-        {
-          "type": "macro_argument_separator",
           "named": true
         },
         {
@@ -5755,10 +5298,6 @@
           "named": true
         },
         {
-          "type": "macro_invocation_candidate",
-          "named": true
-        },
-        {
           "type": "multiplicative_expression",
           "named": true
         },
@@ -5768,6 +5307,10 @@
         },
         {
           "type": "postfix_expression",
+          "named": true
+        },
+        {
+          "type": "pp_tokens",
           "named": true
         },
         {
@@ -5803,10 +5346,6 @@
       "types": [
         {
           "type": "if_section",
-          "named": true
-        },
-        {
-          "type": "macro_argument_separator",
           "named": true
         },
         {
@@ -5906,14 +5445,6 @@
           "named": true
         },
         {
-          "type": "macro_argument_separator",
-          "named": true
-        },
-        {
-          "type": "macro_invocation_candidate",
-          "named": true
-        },
-        {
           "type": "multiplicative_expression",
           "named": true
         },
@@ -5927,6 +5458,10 @@
         },
         {
           "type": "postfix_expression",
+          "named": true
+        },
+        {
+          "type": "pp_tokens",
           "named": true
         },
         {
@@ -5986,10 +5521,6 @@
           {
             "type": "argument_expression_list",
             "named": true
-          },
-          {
-            "type": "call_or_macro_argument_list",
-            "named": true
           }
         ]
       },
@@ -5998,15 +5529,15 @@
         "required": false,
         "types": [
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "parenthesized_group",
             "named": true
           },
           {
             "type": "postfix_expression",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -6072,15 +5603,15 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
           {
             "type": "postfix_expression",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -6153,45 +5684,15 @@
           }
         ]
       }
-    },
-    "children": {
-      "multiple": false,
-      "required": false,
-      "types": [
-        {
-          "type": "macro_argument_separator",
-          "named": true
-        }
-      ]
     }
   },
   {
-    "type": "pp_number",
-    "named": true,
-    "fields": {
-      "constant": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "floating_constant",
-            "named": true
-          },
-          {
-            "type": "integer_constant",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
-    "type": "pp_tokens",
+    "type": "pp_group",
     "named": true,
     "fields": {},
     "children": {
       "multiple": true,
-      "required": true,
+      "required": false,
       "types": [
         {
           "type": "additive_expression",
@@ -6238,15 +5739,11 @@
           "named": true
         },
         {
-          "type": "macro_invocation_candidate",
-          "named": true
-        },
-        {
-          "type": "macro_parenthesized_tokens",
-          "named": true
-        },
-        {
           "type": "multiplicative_expression",
+          "named": true
+        },
+        {
+          "type": "pp_group",
           "named": true
         },
         {
@@ -6258,7 +5755,114 @@
           "named": true
         },
         {
-          "type": "primary_expression",
+          "type": "relational_expression",
+          "named": true
+        },
+        {
+          "type": "shift_expression",
+          "named": true
+        },
+        {
+          "type": "stringification",
+          "named": true
+        },
+        {
+          "type": "token_paste_operator",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "pp_number",
+    "named": true,
+    "fields": {
+      "constant": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "floating_constant",
+            "named": true
+          },
+          {
+            "type": "integer_constant",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "pp_tokens",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "additive_expression",
+          "named": true
+        },
+        {
+          "type": "and_expression",
+          "named": true
+        },
+        {
+          "type": "character_constant",
+          "named": true
+        },
+        {
+          "type": "conditional_expression",
+          "named": true
+        },
+        {
+          "type": "defined_expression",
+          "named": true
+        },
+        {
+          "type": "equality_expression",
+          "named": true
+        },
+        {
+          "type": "exclusive_or_expression",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "inclusive_or_expression",
+          "named": true
+        },
+        {
+          "type": "logical_and_expression",
+          "named": true
+        },
+        {
+          "type": "logical_or_expression",
+          "named": true
+        },
+        {
+          "type": "multiplicative_expression",
+          "named": true
+        },
+        {
+          "type": "pp_group",
+          "named": true
+        },
+        {
+          "type": "pp_number",
+          "named": true
+        },
+        {
+          "type": "preprocessing_token",
           "named": true
         },
         {
@@ -6267,6 +5871,14 @@
         },
         {
           "type": "shift_expression",
+          "named": true
+        },
+        {
+          "type": "stringification",
+          "named": true
+        },
+        {
+          "type": "token_paste_operator",
           "named": true
         },
         {
@@ -6368,10 +5980,6 @@
           "named": true
         },
         {
-          "type": "defined_expression",
-          "named": true
-        },
-        {
           "type": "equality_expression",
           "named": true
         },
@@ -6412,10 +6020,6 @@
           "named": true
         },
         {
-          "type": "macro_invocation_candidate",
-          "named": true
-        },
-        {
           "type": "multiplicative_expression",
           "named": true
         },
@@ -6424,7 +6028,7 @@
           "named": true
         },
         {
-          "type": "pp_number",
+          "type": "pp_tokens",
           "named": true
         },
         {
@@ -6483,10 +6087,6 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
@@ -6495,7 +6095,15 @@
             "named": true
           },
           {
+            "type": "pp_group",
+            "named": true
+          },
+          {
             "type": "pp_number",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -6567,10 +6175,6 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
@@ -6579,7 +6183,15 @@
             "named": true
           },
           {
+            "type": "pp_group",
+            "named": true
+          },
+          {
             "type": "pp_number",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -6599,41 +6211,6 @@
     }
   },
   {
-    "type": "replacement_group",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": false,
-      "types": [
-        {
-          "type": "macro_invocation_candidate",
-          "named": true
-        },
-        {
-          "type": "pragma_operator",
-          "named": true
-        },
-        {
-          "type": "preprocessing_token",
-          "named": true
-        },
-        {
-          "type": "replacement_group",
-          "named": true
-        },
-        {
-          "type": "stringification",
-          "named": true
-        },
-        {
-          "type": "token_paste_operator",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
     "type": "replacement_list",
     "named": true,
     "fields": {},
@@ -6642,19 +6219,15 @@
       "required": true,
       "types": [
         {
-          "type": "macro_invocation_candidate",
+          "type": "defined_expression",
           "named": true
         },
         {
-          "type": "pragma_operator",
+          "type": "pp_group",
           "named": true
         },
         {
           "type": "preprocessing_token",
-          "named": true
-        },
-        {
-          "type": "replacement_group",
           "named": true
         },
         {
@@ -6797,15 +6370,15 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
           {
             "type": "postfix_expression",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -6895,10 +6468,6 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
@@ -6907,7 +6476,15 @@
             "named": true
           },
           {
+            "type": "pp_group",
+            "named": true
+          },
+          {
             "type": "pp_number",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -6967,10 +6544,6 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "multiplicative_expression",
             "named": true
           },
@@ -6979,7 +6552,15 @@
             "named": true
           },
           {
+            "type": "pp_group",
+            "named": true
+          },
+          {
             "type": "pp_number",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {
@@ -7054,10 +6635,6 @@
       "types": [
         {
           "type": "constant_expression",
-          "named": true
-        },
-        {
-          "type": "macro_argument_separator",
           "named": true
         },
         {
@@ -7245,10 +6822,6 @@
           "named": true
         },
         {
-          "type": "macro_argument_separator",
-          "named": true
-        },
-        {
           "type": "struct_declarator",
           "named": true
         }
@@ -7299,7 +6872,7 @@
           "named": true
         },
         {
-          "type": "macro_invocation_candidate",
+          "type": "pp_tokens",
           "named": true
         }
       ]
@@ -7467,15 +7040,19 @@
             "named": true
           },
           {
-            "type": "macro_invocation_candidate",
-            "named": true
-          },
-          {
             "type": "postfix_expression",
             "named": true
           },
           {
+            "type": "pp_group",
+            "named": true
+          },
+          {
             "type": "pp_number",
+            "named": true
+          },
+          {
+            "type": "pp_tokens",
             "named": true
           },
           {

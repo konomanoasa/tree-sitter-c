@@ -50,7 +50,7 @@ const cases = [
     insert: "V",
   },
   ...["if (x)", "@"].map((tail) => ({
-    name: `renaming the middle call in a series of replacement groups followed by ${tail}`,
+    name: `renaming the middle identifier in a series of replacement groups followed by ${tail}`,
     input(count) {
       const prefix = "#define M ";
       const head = "(f(x))";

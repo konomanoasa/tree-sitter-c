@@ -489,13 +489,13 @@ A replacement groups matching brackets and preserves parameter references
     parameters: (macro_parameters
       (identifier))
     replacement: (replacement_list
-      (replacement_group
-        (replacement_group
+      (pp_group
+        (pp_group
           (preprocessing_token
             (identifier
               (macro_parameter_reference))))
         (preprocessing_token)
-        (replacement_group
+        (pp_group
           (preprocessing_token
             (identifier
               (macro_parameter_reference))))))))
@@ -528,7 +528,7 @@ A declaration and an unmatched brace remain preprocessing tokens on separate lin
       (preprocessing_token))))
 
 ==================
-A replacement keeps a standard macro spelling as an invocation candidate
+A library macro spelling in a replacement has no special argument roles
 ==================
 #define READ va_arg(ap, int)
 
@@ -538,18 +538,17 @@ A replacement keeps a standard macro spelling as an invocation candidate
   (control_line
     name: (identifier)
     replacement: (replacement_list
-      (macro_invocation_candidate
-        name: (identifier)
-        arguments: (macro_argument_list
-          (macro_argument
-            (preprocessing_token
-              (identifier)))
-          (macro_argument
-            (preprocessing_token
-              (identifier))))))))
+      (preprocessing_token
+        (identifier))
+      (pp_group
+        (preprocessing_token
+          (identifier))
+        (preprocessing_token)
+        (preprocessing_token
+          (identifier))))))
 
 ==================
-A loop spelling preserves a brace group and calls in preprocessing order
+A loop spelling keeps identifiers separate from the brace and parenthesis groups
 ==================
 #define RUN(x) do { use(x); } while (0)
 
@@ -563,23 +562,21 @@ A loop spelling preserves a brace group and calls in preprocessing order
     replacement: (replacement_list
       (preprocessing_token
         (identifier))
-      (replacement_group
-        (macro_invocation_candidate
-          name: (identifier)
-          arguments: (macro_argument_list
-            (macro_argument
-              (preprocessing_token
-                (identifier
-                  (macro_parameter_reference))))))
+      (pp_group
+        (preprocessing_token
+          (identifier))
+        (pp_group
+          (preprocessing_token
+            (identifier
+              (macro_parameter_reference))))
         (preprocessing_token))
-      (macro_invocation_candidate
-        name: (identifier)
-        arguments: (macro_argument_list
-          (macro_argument
-            (preprocessing_token
-              (pp_number
-                constant: (integer_constant
-                  (integer_digits))))))))))
+      (preprocessing_token
+        (identifier))
+      (pp_group
+        (preprocessing_token
+          (pp_number
+            constant: (integer_constant
+              (integer_digits))))))))
 
 ==================
 Stringification checks this definition's parameters and keeps a paste chain flat
@@ -613,7 +610,7 @@ Stringification checks this definition's parameters and keeps a paste chain flat
 ==================
 Conditional operators bind inside each branch and line and pragma operands own their fields
 ==================
-#if defined X && N > 2
+#if defined X && ((N) > 2)
 #line 008 "x.c"
 #elif defined(Y)
 #pragma STDC CX_LIMITED_RANGE DEFAULT
@@ -628,11 +625,13 @@ Conditional operators bind inside each branch and line and pragma operands own t
         (logical_and_expression
           left: (defined_expression
             name: (identifier))
-          right: (relational_expression
-            left: (identifier)
-            right: (pp_number
-              constant: (integer_constant
-                (integer_digits))))))
+          right: (pp_group
+            (relational_expression
+              left: (pp_group
+                (identifier))
+              right: (pp_number
+                constant: (integer_constant
+                  (integer_digits)))))))
       (control_line
         line_number: (pp_number)
         file_name: (string_literal
@@ -648,7 +647,7 @@ Conditional operators bind inside each branch and line and pragma operands own t
     (endif_line)))
 
 ==================
-A replacement call inside a bracket group owns its unmatched bracket argument
+A crossed bracket inside parentheses leaves each unmatched delimiter separate
 ==================
 #define M [F([,int)]
 
@@ -658,15 +657,16 @@ A replacement call inside a bracket group owns its unmatched bracket argument
   (control_line
     name: (identifier)
     replacement: (replacement_list
-      (replacement_group
-        (macro_invocation_candidate
-          name: (identifier)
-          arguments: (macro_argument_list
-            (macro_argument
-              (preprocessing_token))
-            (macro_argument
-              (preprocessing_token
-                (identifier)))))))))
+      (preprocessing_token)
+      (preprocessing_token
+        (identifier))
+      (preprocessing_token)
+      (preprocessing_token)
+      (preprocessing_token)
+      (preprocessing_token
+        (identifier))
+      (preprocessing_token)
+      (preprocessing_token))))
 
 ==================
 Only an adjacent parenthesis starts macro parameters
@@ -687,14 +687,14 @@ Only an adjacent parenthesis starts macro parameters
   (control_line
     name: (identifier)
     replacement: (replacement_list
-      (replacement_group
+      (pp_group
         (preprocessing_token
           (identifier)))))
   (control_line
     name: (identifier)
     (comment)
     replacement: (replacement_list
-      (replacement_group
+      (pp_group
         (preprocessing_token
           (identifier)))))
   (control_line

@@ -122,6 +122,56 @@ test("floating significands have the same leaf captures inside and outside a mac
   ]);
 });
 
+test("parentheses leave preprocessing names unclassified and preserve defined and C references", () => {
+  const source = [
+    "#if (X)",
+    "#elif X",
+    "#elif ((X)) && defined(X)",
+    "#endif",
+    "int r = (X);",
+  ].join("\n");
+  const root = createParser().parse(source).rootNode;
+  assert.equal(root.hasError, false);
+  assert.deepEqual(
+    highlightQuery
+      .captures(root)
+      .filter(({ node }) => node.text === "X")
+      .map(({ name, node }) => [
+        name,
+        node.startPosition.row,
+        node.startPosition.column,
+      ]),
+    [
+      ["constant.macro", 2, 23],
+      ["variable", 4, 9],
+    ],
+  );
+});
+
+test("only the directive operand and C pragma operator are highlighted among preprocessing spellings", () => {
+  const source = [
+    '#define P(x) x ## _Pragma("p")',
+    "#if CHECK(A) && defined(B)",
+    'int x = F(while(a), _Pragma("p"), int);',
+    "#endif",
+    '_Pragma("q") int y;',
+  ].join("\n");
+  const root = createParser().parse(source).rootNode;
+  assert.equal(root.hasError, false);
+  const captures = highlightQuery
+    .captures(root)
+    .filter(({ node }) =>
+      ["_Pragma", "CHECK", "A", "B", "F", "while"].includes(node.text),
+    );
+  assert.deepEqual(
+    captures.map(({ name, node }) => [node.text, name, node.startPosition.row]),
+    [
+      ["B", "constant.macro", 1],
+      ["_Pragma", "keyword.directive", 4],
+    ],
+  );
+});
+
 const samples = [
   {
     name: "only recognized stringification and paste operators receive operator captures",
@@ -140,7 +190,7 @@ const samples = [
     checkFrom: "F(",
     spans: [
       ["int f(){return "],
-      ["F", "function.call"],
+      ["F"],
       ["(", "punctuation.bracket"],
       [",", "punctuation.delimiter"],
       [")", "punctuation.bracket"],
@@ -155,26 +205,24 @@ const samples = [
     ],
   },
   {
-    name: "offsetof colors a definite member and preserves the neutral first name in an ambiguous designator",
+    name: "offsetof has C captures only when the arguments are expressions",
     checkFrom: "offsetof",
     spans: [
       ["int f(){return "],
-      ["offsetof", "function.call"],
+      ["offsetof"],
       ["(", "punctuation.bracket"],
-      ["struct", "keyword.type"],
-      [" "],
-      ["S", "type"],
+      ["struct S"],
       [",", "punctuation.delimiter"],
       [" "],
-      ["x", "variable.member"],
+      ["x"],
       [")", "punctuation.bracket"],
       ["+", "operator"],
       ["offsetof", "function.call"],
       ["(", "punctuation.bracket"],
-      ["T"],
+      ["T", "variable"],
       [",", "punctuation.delimiter"],
       [" "],
-      ["a"],
+      ["a", "variable"],
       [".", "operator"],
       ["x", "variable.member"],
       [")", "punctuation.bracket"],
@@ -183,16 +231,16 @@ const samples = [
     ],
   },
   {
-    name: "unresolved names stay neutral beside a known va_arg type and operators",
+    name: "va_arg with a type keeps all identifiers neutral beside C operators",
     checkFrom: "va_arg",
     spans: [
       ["void f(){"],
-      ["va_arg", "function.call"],
+      ["va_arg"],
       ["(", "punctuation.bracket"],
-      ["ap", "variable"],
+      ["ap"],
       [",", "punctuation.delimiter"],
       [" "],
-      ["int", "type.builtin"],
+      ["int"],
       [")", "punctuation.bracket"],
       [";", "punctuation.delimiter"],
       [" "],
@@ -267,7 +315,7 @@ const samples = [
     ],
   },
   {
-    name: "replacement parameters outrank calls and token sequences have no inferred C roles",
+    name: "replacement parameters keep their captures while other names stay neutral",
     checkFrom: "apply(value)",
     spans: [
       ["#define M(apply, value) "],
@@ -276,7 +324,7 @@ const samples = [
       ["value", "variable.parameter"],
       [")", "punctuation.bracket"],
       [" + "],
-      ["use", "function.call"],
+      ["use"],
       ["(", "punctuation.bracket"],
       ["int name"],
       [",", "punctuation.delimiter"],
@@ -288,6 +336,27 @@ const samples = [
       ["value", "variable.parameter"],
       [" + "],
       ["1e+", "number"],
+      [")", "punctuation.bracket"],
+    ],
+  },
+  {
+    name: "only parameters have identifier captures in a do while replacement",
+    checkFrom: "do {",
+    spans: [
+      ["#define M(x) "],
+      ["do "],
+      ["{", "punctuation.bracket"],
+      [" if "],
+      ["(", "punctuation.bracket"],
+      ["x", "variable.parameter"],
+      [")", "punctuation.bracket"],
+      [" break"],
+      [";", "punctuation.delimiter"],
+      [" "],
+      ["}", "punctuation.bracket"],
+      [" while "],
+      ["(", "punctuation.bracket"],
+      ["0", "number"],
       [")", "punctuation.bracket"],
     ],
   },

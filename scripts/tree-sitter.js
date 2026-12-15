@@ -53,7 +53,7 @@ function runTreeSitter(args, options = {}) {
 }
 
 function tokenHeader(externals) {
-  const { directives, keywords, punctuators, typeArgumentMacros } = tokens;
+  const { directives, keywords, punctuators } = tokens;
   const symbol = (name) => `TOK_${name.replace(/^_/, "").toUpperCase()}`;
   const table = (name, entries) =>
     `static const Spelling ${name}[] = {\n${entries.map(([text, id]) => `  { ${JSON.stringify(text)}, ${symbol(id)} },`).join("\n")}\n};\n`;
@@ -85,10 +85,10 @@ function tokenHeader(externals) {
       ),
       "};\n",
     ].join("\n"),
-    table("source_words", [
-      ...keywords.map((word) => [word, `_kw_${word}`]),
-      ...typeArgumentMacros.map((word) => [word, `_lib_${word}`]),
-    ]),
+    table(
+      "source_words",
+      keywords.map((word) => [word, `_kw_${word}`]),
+    ),
     table(
       "directive_names",
       directives.map((word) => [word, `_pp_${word}`]),

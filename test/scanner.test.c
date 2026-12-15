@@ -157,9 +157,9 @@ static void restored_replacement_delimiters_bound_the_next_lookahead(void) {
     for (size_t j = 0; j < COUNT(valid); ++j) input.valid[valid[j]] = true;
     expect_token(&input, cases[i].unpaired, cases[i].opener);
     restore(&input);
-    Macro *macro = &((Payload *)input.state)->state.macro;
-    assert(macro->remaining_delimiters == 7);
-    assert(macro->max_pair_span == cases[i].span);
+    Pairing *pairs = &((Payload *)input.state)->state.pairing;
+    assert(pairs->remaining_delimiters == 7);
+    assert(pairs->max_pair_span == cases[i].span);
     expect_token(&input, TOK_IDENTIFIER, "F");
     expect_token(&input, TOK_P_LPAREN, "(");
     expect_token(&input, TOK_IDENTIFIER, "x");
@@ -191,29 +191,22 @@ static void one_probe_covers_every_delimiter_in_a_long_replacement(void) {
   Payload *payload = input.state;
   assert(!paired_delimiter(
     &input.lexer,
-    &payload->state.macro,
-    payload->macro_data,
-    TOK_P_LBRACE,
-    false
+    &payload->state.pairing,
+    REPLACEMENT,
+    TOK_P_LBRACE
   ));
   restore(&input);
   payload = input.state;
-  Macro *macro = &payload->state.macro;
+  Pairing *pairs = &payload->state.pairing;
   const Token group[] =
     {TOK_P_LPAREN, TOK_P_LBRACKET, TOK_P_RBRACKET, TOK_P_RPAREN};
   for (size_t i = 0; i < items; ++i) {
     for (size_t j = 0; j < COUNT(group); ++j) {
-      assert(pairing_cached(macro, group[j]));
-      assert(paired_delimiter(
-        &input.lexer,
-        macro,
-        payload->macro_data,
-        group[j],
-        j == 0
-      ));
+      assert(pairing_cached(pairs, group[j]));
+      assert(paired_delimiter(&input.lexer, pairs, REPLACEMENT, group[j]));
     }
   }
-  assert(!macro->remaining_delimiters);
+  assert(!pairs->remaining_delimiters);
   finish(&input);
 }
 
@@ -379,15 +372,13 @@ static void restored_numeric_parts_keep_their_original_ranges(void) {
   finish(&input);
 }
 
-static void restored_candidate_nesting_suspends_split_separators(void) {
+static void restored_pp_group_keeps_nested_delimiters_and_raw_numbers(void) {
   Input input = begin("((a,b),1e+),");
-  Payload *payload = input.state;
-  payload->state.split_depth = 1;
   expect_token(&input, TOK_P_LPAREN, "(");
-  input.valid[TOK_CANDIDATE_CLOSE] = false;
-  input.valid[TOK_EXTERNAL_CANDIDATE_START] = false;
-  expect_token(&input, TOK_CANDIDATE_START, "");
-  input.valid[TOK_CANDIDATE_CLOSE] = true;
+  input.valid[TOK_PP_CLOSE] = false;
+  input.valid[TOK_EXTERNAL_PP_START] = false;
+  expect_token(&input, TOK_PP_START, "");
+  input.valid[TOK_PP_CLOSE] = true;
   restore(&input);
   expect_token(&input, TOK_P_LPAREN, "(");
   restore(&input);
@@ -400,33 +391,32 @@ static void restored_candidate_nesting_suspends_split_separators(void) {
   expect_token(&input, TOK_RAW_NUMBER_HEAD, "1");
   restore(&input);
   expect_token(&input, TOK_RAW_NUMBER_TAIL, "e+");
-  expect_token(&input, TOK_CANDIDATE_CLOSE, ")");
+  expect_token(&input, TOK_PP_CLOSE, ")");
   restore(&input);
-  expect_token(&input, TOK_SPLIT_COMMA, ",");
+  expect_token(&input, TOK_P_COMMA, ",");
   finish(&input);
 }
 
 static void call_lookahead_certifies_the_calls_before_another_form(void) {
   const struct {
     const char *source;
-    unsigned form;
+    Token start;
     uint32_t certain;
   } cases[] = {
-    {"p->x)", PLAIN_CALL, 0},
-    {"p->)", RAW_CALL, 0},
-    {"p->x, int)", RAW_CALL, 0},
-    {"p.x[i,j])", SPLIT_CALL, 0},
-    {"f(1), g(h(2)))", PLAIN_CALL, 3},
-    {"f(1), g(int), h(2))", PLAIN_CALL, 1},
-    {"f(1), g(a[i,j]), h(2))", PLAIN_CALL, 1},
-    {"f(1), (T)x, h(2))", PLAIN_CALL, 1},
-    {"f(1) _Pragma(\"trace\"), g(2))", PLAIN_CALL, 3},
+    {"p->x)", TOK_CALL_START, 0},
+    {"p->)", TOK_PP_START, 0},
+    {"p->x, int)", TOK_PP_START, 0},
+    {"p.x[i,j])", TOK_CALL_START, 0},
+    {"f(1), g(h(2)))", TOK_CALL_START, 3},
+    {"f(1), g(int), h(2))", TOK_PP_START, 0},
+    {"f(1), g(a[i,j]), h(2))", TOK_CALL_START, 3},
+    {"f(1), (T)x, h(2))", TOK_CALL_START, 1},
+    {"f(1) _Pragma(\"trace\"), g(2))", TOK_CALL_START, 3},
   };
   for (size_t i = 0; i < COUNT(cases); ++i) {
     Input input = begin(cases[i].source);
     Scanner *state = &((Payload *)input.state)->state;
-    assert(inspect_call(&input.lexer, state));
-    assert(state->call_form == cases[i].form);
+    assert(inspect_call(&input.lexer, state) == cases[i].start);
     assert(state->certain_calls == cases[i].certain);
     finish(&input);
   }
@@ -436,7 +426,10 @@ static void call_lookahead_needs_the_closing_parenthesis(void) {
   const char *sources[] = {"p.x", "p.x\n#if A\n)"};
   for (size_t i = 0; i < COUNT(sources); ++i) {
     Input input = begin(sources[i]);
-    assert(!inspect_call(&input.lexer, &((Payload *)input.state)->state));
+    assert(
+      inspect_call(&input.lexer, &((Payload *)input.state)->state) ==
+      TOKEN_COUNT
+    );
     tree_sitter_c_external_scanner_destroy(input.state);
   }
 }
@@ -448,7 +441,7 @@ int main(void) {
   call_lookahead_needs_the_closing_parenthesis();
   restored_numeric_parts_keep_their_original_ranges();
   a_dollar_in_an_identifier_preserves_the_whole_invalid_token();
-  restored_candidate_nesting_suspends_split_separators();
+  restored_pp_group_keeps_nested_delimiters_and_raw_numbers();
   identifier_list_lookahead_keeps_the_open_paren_range();
   transparent_lookahead_preserves_a_long_comment_after_the_hash();
   transparent_marker_and_nesting_survive_scanner_restoration();

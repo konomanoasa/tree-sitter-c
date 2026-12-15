@@ -1,10 +1,8 @@
 import tokens from "./src/tokens.json" with { type: "json" };
 
-const { categories, directives, keywords, punctuators, typeArgumentMacros } =
-  tokens;
+const { categories, directives, keywords, punctuators } = tokens;
 const externals = [
   ...categories,
-  ...typeArgumentMacros.map((word) => `_lib_${word}`),
   ...directives.map((word) => `_pp_${word}`),
   ...keywords.map((word) => `_kw_${word}`),
   ...Object.keys(punctuators).map((name) => `_p_${name}`),
@@ -16,10 +14,6 @@ const delimiters = [
   ["{", "}"],
 ];
 const brackets = new Set(delimiters.flat());
-const argumentDelimiters = ["(", ")", ","];
-const macroArgumentPunctuators = Object.values(punctuators).filter(
-  (text) => !argumentDelimiters.includes(text),
-);
 const punctuationNames = new Map(
   Object.entries(punctuators).map(([name, text]) => [text, name]),
 );
@@ -27,20 +21,12 @@ const punctuator = ($, text) =>
   alias($[`_p_${punctuationNames.get(text)}`], text);
 const p = ($, text) => {
   const token = punctuator($, text);
-  if (text === ",") return choice(token, $.macro_argument_separator);
   return text === "("
     ? choice(token, alias($._identifier_list_open, "("))
     : token;
 };
 const kw = ($, text) => alias($[`_kw_${text}`], text);
 const pp = ($, text) => alias($[`_pp_${text}`], text);
-const pragmaOperator = ($, start) =>
-  seq(
-    alias(start, "_Pragma"),
-    alias($._p_lparen, "("),
-    $.string_literal,
-    alias($._pragma_close, ")"),
-  );
 const branchHash = ($) => alias($._branch_hash, "#");
 const separated = (item, separator) => seq(item, repeat(seq(separator, item)));
 
@@ -123,7 +109,7 @@ const ownedSection = ($, context) =>
   prec.dynamic(-1, groupRef($, context, "if_section"));
 const decisive = 100;
 const extraTypeName = 10 * decisive;
-const macroInvocation = 10 * extraTypeName;
+const preprocessingFallback = 10 * extraTypeName;
 
 const typedefPaths = { none: 1, all: 2, mixed: 3 };
 const typePaths = { none: 4, all: 8, mixed: 12 };
@@ -662,25 +648,21 @@ const quotedString = ($) =>
     alias($._literal_close, '"'),
   );
 
-const preprocessingCall = ($) =>
-  seq(
-    field("name", $.identifier),
-    punctuator($, "("),
-    optional(field("arguments", $.macro_argument_list)),
-    punctuator($, ")"),
-  );
-
-function macroCandidate($, start) {
-  return prec.dynamic(
-    -macroInvocation,
-    seq(
-      field("name", $._named_value),
-      p($, "("),
-      start,
-      optional(field("arguments", $.macro_argument_list)),
-      alias($._candidate_close, ")"),
-    ),
-  );
+function preprocessingFallbackRules(context, start) {
+  const group = `_${context}_pp_group`;
+  return {
+    [`_${context}_pp_tokens`]: ($) =>
+      prec.dynamic(
+        -preprocessingFallback,
+        seq(
+          alias($._named_value, $.preprocessing_token),
+          optional(seq($._before_pragma, repeat1($._pp_pragma_tokens))),
+          alias($[group], $.pp_group),
+        ),
+      ),
+    [group]: ($) =>
+      seq(p($, "("), $[start], repeat($._pp_part), alias($._pp_close, ")")),
+  };
 }
 
 function numberRules() {
@@ -919,10 +901,9 @@ export default grammar({
       $[`_old_parameters${part}`],
       $[`_identifiers${part}`],
     ]),
-    [$._pp_call, $._pp_atom],
+    [$.identifier],
     [$.defined_expression, $._pp_atom],
     [$.stdc_pragma, $._pp_atom],
-    [$.macro_parenthesized_tokens, $._pp_condition_delimiter],
     [$.unary_expression, $.postfix_expression],
     ...lists.parameters
       .emptyGroups($)
@@ -939,10 +920,8 @@ export default grammar({
     [$._unary, $.postfix_expression],
     [$.multiplicative_expression, $._additive],
     [$.struct_declarator],
-    ...typeArgumentMacros.map((name) => [$.identifier, $[`_${name}_callee`]]),
     [$._postfix_cast_operand, $.cast_or_expression],
     [$._expression_if_group, $._sizeof_operand_if_group],
-    [$._type_argument_if_group, qualifierPaths.emptyGroup($)],
     [
       $._expression_if_group,
       $._sizeof_operand_if_group,
@@ -958,7 +937,6 @@ export default grammar({
     [$._shared_function, $._shared_abstract_group],
     [$._shared_function, $._shared_empty_group],
     [$._shared_declarator_suffix, $.type_or_expression],
-    [$.type_or_expression, $.typedef_name],
     [$.declarator_or_expression, $.type_or_expression],
     [$.declaration_or_expression, $.typedef_name, $._named_value],
     [$.type_or_expression, $.typedef_name, $._named_value],
@@ -978,9 +956,8 @@ export default grammar({
     translation_unit: ($) => repeat($._external_item),
     identifier: ($) =>
       choice(
-        $._identifier,
+        seq($._identifier, optional($._before_pragma)),
         $.macro_parameter_reference,
-        ...typeArgumentMacros.map((name) => $[`_lib_${name}`]),
       ),
     ...typeDependentRules(),
     ...numberRules(),
@@ -988,10 +965,7 @@ export default grammar({
     _external_item: ($) =>
       choice(
         $.external_declaration,
-        seq(
-          alias($._external_candidate, $.macro_invocation_candidate),
-          optional(p($, ";")),
-        ),
+        seq(alias($._external_pp_tokens, $.pp_tokens), optional(p($, ";"))),
         groupRef($, "external", "if_section"),
       ),
     external_declaration: ($) => choice($.declaration, $.function_definition),
@@ -1328,7 +1302,7 @@ export default grammar({
       seq(declarationSpecifiers($), field("declarator", $.declarator)),
     _definition_head_before_declarations: ($) =>
       choice(
-        prec.dynamic(-macroInvocation, $._definition_head),
+        prec.dynamic(-preprocessingFallback, $._definition_head),
         seq(
           declarationSpecifiers($),
           field("declarator", alias($._old_function_declarator, $.declarator)),
@@ -1498,82 +1472,19 @@ export default grammar({
         alias($._named_value, $.primary_expression),
         $.primary_expression,
         $.postfix_expression,
-        $.macro_invocation_candidate,
+        alias($._expression_pp_tokens, $.pp_tokens),
       ),
     _named_value: ($) => $.identifier,
-    macro_invocation_candidate: ($) => macroCandidate($, $._candidate_start),
-    _external_candidate: ($) => macroCandidate($, $._external_candidate_start),
-    macro_argument_list: ($) =>
-      choice(
-        $.macro_argument,
-        seq(
-          optional($.macro_argument),
-          repeat1(seq(punctuator($, ","), optional($.macro_argument))),
-        ),
+    ...preprocessingFallbackRules("expression", "_pp_start"),
+    ...preprocessingFallbackRules("external", "_external_pp_start"),
+    _pp_pragma_tokens: ($) =>
+      prec.dynamic(
+        1,
+        seq(alias($._pp_pragma_name, $.preprocessing_token), $.pp_group),
       ),
-    macro_argument: ($) => repeat1($._macro_argument_part),
-    _macro_argument_part: ($) =>
-      choice($._macro_structure, $._pp_argument_part),
-    _pp_argument_part: ($) =>
-      choice(
-        prec.dynamic(1, $.defined_expression),
-        $.macro_parenthesized_tokens,
-        alias($._macro_argument_token, $.preprocessing_token),
-      ),
-    _macro_argument_token: ($) =>
-      choice($._pp_atom, oneOf($, macroArgumentPunctuators)),
-    macro_parenthesized_tokens: ($) =>
-      seq(
-        punctuator($, "("),
-        repeat(
-          choice(
-            $._macro_argument_part,
-            alias($._nested_comma, $.preprocessing_token),
-          ),
-        ),
-        punctuator($, ")"),
-      ),
-    _nested_comma: ($) => punctuator($, ","),
-    _macro_call: ($) => prec(1, preprocessingCall($)),
-    _macro_structure: ($) =>
-      choice(
-        alias($._macro_call, $.macro_invocation_candidate),
-        $.stringification,
-        alias($._paste_operator, $.token_paste_operator),
-        alias($._macro_pragma, $.pragma_operator),
-      ),
-    _invalid_macro_number: ($) => seq($._raw_number_head, $._raw_number_tail),
-    ...Object.fromEntries(
-      typeArgumentMacros.map((name) => [
-        `_${name}_callee`,
-        ($) => prec.dynamic(decisive, alias($[`_lib_${name}`], $.identifier)),
-      ]),
-    ),
-    _type_argument: ($) =>
-      choice(
-        $.type_name,
-        $.type_or_expression,
-        groupRef($, "type_argument", "if_section"),
-      ),
-    _alignof_arguments: ($) => $._type_argument,
-    _va_arg_arguments: ($) => seq($._assignment, p($, ","), $._type_argument),
-    _offsetof_arguments: ($) =>
-      choice(
-        seq($.type_name, p($, ","), $.member_designator),
-        seq(
-          choice(
-            $.type_or_expression,
-            groupRef($, "type_argument", "if_section"),
-          ),
-          p($, ","),
-          $.member_designator_or_expression,
-        ),
-      ),
-    member_designator: ($) =>
-      seq(field("member", $.identifier), repeat($._member_designator_suffix)),
-    member_designator_or_expression: ($) =>
-      seq($.identifier, repeat($._member_designator_suffix)),
-    _member_designator_suffix: ($) =>
+    _pp_pragma_name: ($) => alias($._kw__Pragma, $.identifier),
+    _invalid_pp_number: ($) => seq($._raw_number_head, $._raw_number_tail),
+    _access_suffix: ($) =>
       choice(
         seq(
           field("operator", oneOf($, [".", "->"])),
@@ -1581,40 +1492,17 @@ export default grammar({
         ),
         seq(p($, "["), field("index", $._expression), p($, "]")),
       ),
-    macro_argument_separator: ($) => alias($._split_comma, ","),
-    _split_call: ($) => seq(p($, "("), $._split_call_start, $._split_call_body),
-    _split_call_body: ($) =>
-      choice(
-        seq(
-          $._split_arguments,
-          field(
-            "arguments",
-            alias($.argument_expression_list, $.call_or_macro_argument_list),
-          ),
-          p($, ")"),
-        ),
-        ...[0, 1].map((bit) =>
-          seq(
-            $[`_save_scope_${bit}`],
-            $._split_call_body,
-            $[`_restore_scope_${bit}`],
-          ),
-        ),
-      ),
     _call_suffix: ($) =>
-      choice(
-        $._split_call,
-        parens(
-          $,
-          seq(
-            $._call_start,
-            optional(field("arguments", $.argument_expression_list)),
-          ),
+      parens(
+        $,
+        seq(
+          $._call_start,
+          optional(field("arguments", $.argument_expression_list)),
         ),
       ),
     _postfix_suffix: ($) =>
       choice(
-        $._member_designator_suffix,
+        $._access_suffix,
         $._call_suffix,
         field("operator", oneOf($, ["++", "--"])),
       ),
@@ -1628,18 +1516,6 @@ export default grammar({
           ),
         ),
         seq(field("base", $._postfix), $._postfix_suffix),
-        ...typeArgumentMacros.map((name) =>
-          seq(
-            field("base", alias($[`_${name}_callee`], $.primary_expression)),
-            parens(
-              $,
-              field(
-                "arguments",
-                alias($[`_${name}_arguments`], $.argument_expression_list),
-              ),
-            ),
-          ),
-        ),
         seq(parenthesizedType($), lists.initializers.braces($, "initializer")),
       ),
     character_constant: ($) =>
@@ -1737,12 +1613,10 @@ export default grammar({
         p($, ":"),
         field("alternative", $._pp_expression),
       ),
-    _pp_call: preprocessingCall,
     _pp_unary: ($) =>
       choice(
         $.defined_expression,
-        alias($._pp_call, $.macro_invocation_candidate),
-        alias($._pp_parentheses, $.primary_expression),
+        alias($._pp_parentheses, $.pp_group),
         $.identifier,
         alias($._pp_constant, $.pp_number),
         $.character_constant,
@@ -1762,19 +1636,7 @@ export default grammar({
         seq($._preprocessing_only_start, condition($._pp_condition_tokens)),
       );
     },
-    _pp_condition_tokens: ($) =>
-      repeat1(
-        choice(
-          $._pp_argument_part,
-          prec.dynamic(1, alias($._pp_call, $.macro_invocation_candidate)),
-          alias($._pp_condition_delimiter, $.preprocessing_token),
-        ),
-      ),
-    _pp_condition_delimiter: ($) =>
-      prec.dynamic(
-        -1,
-        choice(...argumentDelimiters.map((text) => punctuator($, text))),
-      ),
+    _pp_condition_tokens: ($) => repeat1($._pp_part),
     stringification: ($) =>
       seq(
         field("operator", p($, "#")),
@@ -1782,25 +1644,24 @@ export default grammar({
       ),
     _stringified_identifier: ($) =>
       alias($._stringified_parameter, $.macro_parameter_reference),
-    replacement_list: ($) => repeat1($._replacement_part),
-    _replacement_part: ($) =>
+    replacement_list: ($) => repeat1($._pp_part),
+    _pp_part: ($) =>
       choice(
-        $._macro_structure,
-        $.replacement_group,
-        alias($._replacement_token, $.preprocessing_token),
+        $.stringification,
+        alias($._paste_operator, $.token_paste_operator),
+        prec.dynamic(1, $.defined_expression),
+        $.pp_group,
+        alias($._grouped_token, $.preprocessing_token),
       ),
-    replacement_group: ($) =>
+    pp_group: ($) =>
       choice(
         ...delimiters.map(([open, close]) =>
-          seq(
-            punctuator($, open),
-            repeat($._replacement_part),
-            punctuator($, close),
-          ),
+          seq(punctuator($, open), repeat($._pp_part), punctuator($, close)),
         ),
       ),
-    _replacement_token: ($) =>
+    _grouped_token: ($) =>
       choice(
+        $._pp_pragma_name,
         $._pp_atom,
         ...Object.entries(punctuators).map(([key, text]) =>
           brackets.has(text)
@@ -1819,7 +1680,7 @@ export default grammar({
       choice(
         prec(-1, $.header_name),
         alias($._pp_constant, $.pp_number),
-        alias($._invalid_macro_number, $.pp_number),
+        alias($._invalid_pp_number, $.pp_number),
         ...[$._defined, $._stdc, $._stdc_option, $._stdc_switch].map((token) =>
           alias(token, $.identifier),
         ),
@@ -1853,7 +1714,6 @@ export default grammar({
     ...conditionalRules("expression", ($) => optional($._expression)),
     ...conditionalOperandRules("alignment_operand", "constant_expression"),
     ...conditionalOperandRules("sizeof_operand", "_expression"),
-    ...conditionalOperandRules("type_argument", "_assignment"),
     ...repeatedRules("qualifiers", declaratorQualifier),
     ...repeatedRules("old_declarations", ($) =>
       alias($._old_declaration, $.declaration),
@@ -1863,7 +1723,12 @@ export default grammar({
     _repeated_list_commas: ($) => seq(p($, ","), repeat1(p($, ","))),
     ...Object.assign({}, ...Object.values(lists).map(({ rules }) => rules)),
     endif_line: ($) => seq(branchHash($), pp($, "endif"), $._directive_end),
-    pragma_operator: ($) => pragmaOperator($, $._kw__Pragma),
-    _macro_pragma: ($) => pragmaOperator($, $._macro_pragma_keyword),
+    pragma_operator: ($) =>
+      seq(
+        kw($, "_Pragma"),
+        punctuator($, "("),
+        $.string_literal,
+        alias($._pragma_close, ")"),
+      ),
   },
 });

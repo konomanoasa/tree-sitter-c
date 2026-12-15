@@ -46,7 +46,7 @@ void f() { T *p; (T) *p; T x; (T)x; }
               (identifier))))))))
 
 ==================
-Type-taking macro spellings retain definite types and unresolved names
+Only library macro spellings with expression arguments form C calls
 ==================
 int f() { return va_arg(ap, int) + alignof(T) + offsetof(struct S, a[2].x); }
 ---
@@ -64,36 +64,40 @@ int f() { return va_arg(ap, int) + alignof(T) + offsetof(struct S, a[2].x); }
         (jump_statement
           value: (additive_expression
             left: (additive_expression
-              left: (postfix_expression
-                base: (primary_expression
+              left: (pp_tokens
+                (preprocessing_token
                   (identifier))
-                arguments: (argument_expression_list
-                  (primary_expression
+                (pp_group
+                  (preprocessing_token
                     (identifier))
-                  (type_name
-                    (specifier_qualifier_list
-                      (type_specifier)))))
+                  (preprocessing_token)
+                  (preprocessing_token
+                    (identifier))))
               right: (postfix_expression
                 base: (primary_expression
                   (identifier))
                 arguments: (argument_expression_list
-                  (type_or_expression
+                  (primary_expression
                     (identifier)))))
-            right: (postfix_expression
-              base: (primary_expression
+            right: (pp_tokens
+              (preprocessing_token
                 (identifier))
-              arguments: (argument_expression_list
-                (type_name
-                  (specifier_qualifier_list
-                    (type_specifier
-                      (struct_or_union_specifier
-                        tag: (identifier)))))
-                (member_designator
-                  member: (identifier)
-                  index: (primary_expression
-                    (integer_constant
-                      (integer_digits)))
-                  member: (identifier))))))))))
+              (pp_group
+                (preprocessing_token
+                  (identifier))
+                (preprocessing_token
+                  (identifier))
+                (preprocessing_token)
+                (preprocessing_token
+                  (identifier))
+                (pp_group
+                  (preprocessing_token
+                    (pp_number
+                      constant: (integer_constant
+                        (integer_digits)))))
+                (preprocessing_token)
+                (preprocessing_token
+                  (identifier))))))))))
 
 ==================
 Each conditional sizeof operand keeps the readings allowed on its own branch

@@ -70,7 +70,7 @@ _Static_assert(_Generic((int){2}, int: 1, default: 0), "type");
           (string_content))))))
 
 ==================
-Macro arguments retain pragma operators among tokens and distinguish a bare name
+A preprocessing group keeps each _Pragma spelling as an identifier
 ==================
 int f() { return F(_Pragma("p") int, _Pragma, a _Pragma("q") + 1); }
 ---
@@ -86,29 +86,35 @@ int f() { return F(_Pragma("p") int, _Pragma, a _Pragma("q") + 1); }
             function: (identifier))))
       body: (compound_statement
         (jump_statement
-          value: (macro_invocation_candidate
-            name: (identifier)
-            arguments: (macro_argument_list
-              (macro_argument
-                (pragma_operator
+          value: (pp_tokens
+            (preprocessing_token
+              (identifier))
+            (pp_group
+              (preprocessing_token
+                (identifier))
+              (pp_group
+                (preprocessing_token
                   (string_literal
-                    (string_content)))
+                    (string_content))))
+              (preprocessing_token
+                (identifier))
+              (preprocessing_token)
+              (preprocessing_token
+                (identifier))
+              (preprocessing_token)
+              (preprocessing_token
+                (identifier))
+              (preprocessing_token
+                (identifier))
+              (pp_group
                 (preprocessing_token
-                  (identifier)))
-              (macro_argument
-                (preprocessing_token
-                  (identifier)))
-              (macro_argument
-                (preprocessing_token
-                  (identifier))
-                (pragma_operator
                   (string_literal
-                    (string_content)))
-                (preprocessing_token)
-                (preprocessing_token
-                  (pp_number
-                    constant: (integer_constant
-                      (integer_digits))))))))))))
+                    (string_content))))
+              (preprocessing_token)
+              (preprocessing_token
+                (pp_number
+                  constant: (integer_constant
+                    (integer_digits)))))))))))
 
 ==================
 Adjacent literals keep separate source tokens
@@ -145,7 +151,7 @@ int x = ({ 1; });
 ---
 
 ==================
-A macro candidate keeps separate numbers, an identifier and an empty final argument
+A preprocessing group keeps both numbers and each comma, including a trailing one
 ==================
 int f() { return F(0x1.fp-2L + 077ULL, int,); }
 ---
@@ -161,32 +167,33 @@ int f() { return F(0x1.fp-2L + 077ULL, int,); }
             function: (identifier))))
       body: (compound_statement
         (jump_statement
-          value: (macro_invocation_candidate
-            name: (identifier)
-            arguments: (macro_argument_list
-              (macro_argument
-                (preprocessing_token
-                  (pp_number
-                    constant: (floating_constant
-                      (base_prefix)
-                      (significand
-                        (significand_digits)
-                        (decimal_point)
-                        (significand_digits))
-                      (exponent
-                        (exponent_marker)
-                        (exponent_sign)
-                        (exponent_digits))
-                      (floating_suffix))))
-                (preprocessing_token)
-                (preprocessing_token
-                  (pp_number
-                    constant: (integer_constant
-                      (integer_digits)
-                      (integer_suffix)))))
-              (macro_argument
-                (preprocessing_token
-                  (identifier))))))))))
+          value: (pp_tokens
+            (preprocessing_token
+              (identifier))
+            (pp_group
+              (preprocessing_token
+                (pp_number
+                  constant: (floating_constant
+                    (base_prefix)
+                    (significand
+                      (significand_digits)
+                      (decimal_point)
+                      (significand_digits))
+                    (exponent
+                      (exponent_marker)
+                      (exponent_sign)
+                      (exponent_digits))
+                    (floating_suffix))))
+              (preprocessing_token)
+              (preprocessing_token
+                (pp_number
+                  constant: (integer_constant
+                    (integer_digits)
+                    (integer_suffix))))
+              (preprocessing_token)
+              (preprocessing_token
+                (identifier))
+              (preprocessing_token))))))))
 
 ==================
 Only the ordinary call parses its argument as an addition
@@ -215,57 +222,55 @@ int f() { f(a + b); return F(a + b, int); }
                 right: (primary_expression
                   (identifier))))))
         (jump_statement
-          value: (macro_invocation_candidate
-            name: (identifier)
-            arguments: (macro_argument_list
-              (macro_argument
-                (preprocessing_token
-                  (identifier))
-                (preprocessing_token)
-                (preprocessing_token
-                  (identifier)))
-              (macro_argument
-                (preprocessing_token
-                  (identifier))))))))))
+          value: (pp_tokens
+            (preprocessing_token
+              (identifier))
+            (pp_group
+              (preprocessing_token
+                (identifier))
+              (preprocessing_token)
+              (preprocessing_token
+                (identifier))
+              (preprocessing_token)
+              (preprocessing_token
+                (identifier)))))))))
 
 ==================
-A nested invocation preserves tokens and only parentheses protect commas
+File-scope preprocessing tokens keep parentheses and brackets around their own commas
 ==================
 F(G(a + b), a[i,j], (a,b), int)
 
 ---
 
 (translation_unit
-  (macro_invocation_candidate
-    name: (identifier)
-    arguments: (macro_argument_list
-      (macro_argument
-        (macro_invocation_candidate
-          name: (identifier)
-          arguments: (macro_argument_list
-            (macro_argument
-              (preprocessing_token
-                (identifier))
-              (preprocessing_token)
-              (preprocessing_token
-                (identifier))))))
-      (macro_argument
+  (pp_tokens
+    (preprocessing_token
+      (identifier))
+    (pp_group
+      (preprocessing_token
+        (identifier))
+      (pp_group
         (preprocessing_token
           (identifier))
         (preprocessing_token)
         (preprocessing_token
           (identifier)))
-      (macro_argument
+      (preprocessing_token)
+      (preprocessing_token
+        (identifier))
+      (pp_group
         (preprocessing_token
           (identifier))
-        (preprocessing_token))
-      (macro_argument
-        (macro_parenthesized_tokens
-          (preprocessing_token
-            (identifier))
-          (preprocessing_token)
-          (preprocessing_token
-            (identifier))))
-      (macro_argument
+        (preprocessing_token)
         (preprocessing_token
-          (identifier))))))
+          (identifier)))
+      (preprocessing_token)
+      (pp_group
+        (preprocessing_token
+          (identifier))
+        (preprocessing_token)
+        (preprocessing_token
+          (identifier)))
+      (preprocessing_token)
+      (preprocessing_token
+        (identifier)))))
