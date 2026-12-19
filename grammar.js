@@ -33,6 +33,14 @@ const separated = (item, separator) => seq(item, repeat(seq(separator, item)));
 const oneOf = ($, spellings) => choice(...spellings.map((text) => p($, text)));
 const binary = (left, operator, right) =>
   seq(field("left", left), field("operator", operator), field("right", right));
+const taggedSpecifier = ($, keyword, ...body) =>
+  seq(
+    keyword,
+    choice(
+      field("tag", $.identifier),
+      seq(optional(field("tag", $.identifier)), ...body),
+    ),
+  );
 
 const groupRef = ($, context, name) =>
   context ? alias($[`_${context}_${name}`], $[name]) : $[name];
@@ -41,6 +49,8 @@ const controlDirective = ($) =>
     alias($._structural_control_line, $.control_line),
     alias($._structural_non_directive, $.non_directive),
   );
+const listDirective = ($) =>
+  choice(controlDirective($), alias($._directive_group, $.if_section));
 
 function sectionBody($, context) {
   return seq(
@@ -378,6 +388,8 @@ function listGrammar(name, options) {
         variadic ? body($, from, to) : fragment($, from, to);
       rules[`_${path}`] = ($) => {
         const paths = [];
+        if (braced && from === initial && to === initial)
+          paths.push($._list_directives);
         for (const middle of ends)
           for (const gap of gaps($, middle)) {
             if (transitions[gap.state].includes(to))
@@ -405,22 +417,27 @@ function listGrammar(name, options) {
     rules,
     emptyGroups: ($) =>
       states.map((state) => $[`_${context(state, state)}_if_group`]),
-    braces: ($, label) =>
-      seq(
+    braces: ($, label) => {
+      const list = (rule) => {
+        const value = alias(rule, $[output]);
+        return label ? field(label, value) : value;
+      };
+      return seq(
         p($, "{"),
         choice(
+          list($._list_directives),
           ...states
             .filter((to) => to & (comma | end))
-            .map((to) => {
-              const list = node($, initial, to);
-              return seq(
-                label ? field(label, list) : list,
+            .map((to) =>
+              seq(
+                list(span($, initial, to)),
                 ...(to & comma ? [optional(p($, ","))] : []),
-              );
-            }),
+              ),
+            ),
         ),
         p($, "}"),
-      ),
+      );
+    },
   };
 }
 
@@ -903,7 +920,6 @@ export default grammar({
     ]),
     [$.identifier],
     [$.defined_expression, $._pp_atom],
-    [$.stdc_pragma, $._pp_atom],
     [$.unary_expression, $.postfix_expression],
     ...lists.parameters
       .emptyGroups($)
@@ -1039,25 +1055,20 @@ export default grammar({
     atomic_type_specifier: ($) =>
       seq(kw($, "_Atomic"), alias($._atomic_open, "("), $.type_name, p($, ")")),
     struct_or_union_specifier: ($) =>
-      seq(
+      taggedSpecifier(
+        $,
         keywordChoice($, "struct", "union"),
-        choice(
-          field("tag", $.identifier),
-          seq(
-            optional(field("tag", $.identifier)),
-            p($, "{"),
-            $.struct_declaration_list,
-            p($, "}"),
-          ),
-        ),
+        p($, "{"),
+        $.struct_declaration_list,
+        p($, "}"),
       ),
+    _list_directives: ($) => repeat1(listDirective($)),
     struct_declaration_list: ($) =>
       repeat1(
         choice(
           $.struct_declaration,
           groupRef($, "member", "if_section"),
-          alias($._directive_group, $.if_section),
-          controlDirective($),
+          listDirective($),
         ),
       ),
     struct_declaration: ($) =>
@@ -1079,16 +1090,7 @@ export default grammar({
         ),
       ),
     enum_specifier: ($) =>
-      seq(
-        kw($, "enum"),
-        choice(
-          field("tag", $.identifier),
-          seq(
-            optional(field("tag", $.identifier)),
-            lists.enumerators.braces($),
-          ),
-        ),
-      ),
+      taggedSpecifier($, kw($, "enum"), lists.enumerators.braces($)),
     enumerator: ($) =>
       seq(
         field("name", $.identifier),
@@ -1518,6 +1520,21 @@ export default grammar({
         seq(field("base", $._postfix), $._postfix_suffix),
         seq(parenthesizedType($), lists.initializers.braces($, "initializer")),
       ),
+    comment: ($) =>
+      seq(
+        $.comment_start,
+        optional($.comment_text),
+        choice(alias($._block_comment_end, "*/"), $._line_comment_end),
+      ),
+    escape_sequence: ($) =>
+      choice(
+        $._simple_escape,
+        seq(
+          $.escape_prefix,
+          repeat($.line_splice),
+          field("digits", $.escape_digits),
+        ),
+      ),
     character_constant: ($) =>
       seq(
         optional(literalPrefix($)),
@@ -1582,13 +1599,10 @@ export default grammar({
       ),
     _file_string: quotedString,
     stdc_pragma: ($) =>
-      prec.dynamic(
-        1,
-        seq(
-          alias($._stdc, "STDC"),
-          field("name", alias($._stdc_option, $.identifier)),
-          field("setting", alias($._stdc_switch, $.identifier)),
-        ),
+      seq(
+        alias($._stdc, "STDC"),
+        field("name", alias($._stdc_option, $.identifier)),
+        field("setting", alias($._stdc_switch, $.identifier)),
       ),
     defined_expression: ($) =>
       seq(
@@ -1681,9 +1695,7 @@ export default grammar({
         prec(-1, $.header_name),
         alias($._pp_constant, $.pp_number),
         alias($._invalid_pp_number, $.pp_number),
-        ...[$._defined, $._stdc, $._stdc_option, $._stdc_switch].map((token) =>
-          alias(token, $.identifier),
-        ),
+        alias($._defined, $.identifier),
         $.identifier,
         $.pp_number,
         $.character_constant,

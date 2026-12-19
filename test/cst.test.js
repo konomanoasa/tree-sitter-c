@@ -30,7 +30,7 @@ test("line splicing consumes intervening horizontal whitespace and preserves phy
     "\\\f\n\r",
     "\\ \t\v\f\n",
   ]) {
-    const source = `#define F${splice}(x) x\nin${splice}t x = 1${splice}.5; //a${splice}b\n`;
+    const source = `#define F${splice}(x) x\nin${splice}t x = 1${splice}.5; //a${splice}  //b\n`;
     const root = parser.parse(source).rootNode;
     assert.equal(root.hasError, false, source);
     assert.equal(
@@ -41,7 +41,37 @@ test("line splicing consumes intervening horizontal whitespace and preserves phy
       root
         .descendantsOfType(["type_specifier", "line_splice", "comment"])
         .map((node) => node.text),
-      [`in${splice}t`, splice, `//a${splice}b`],
+      [`in${splice}t`, splice, `//a${splice}  //b`],
+    );
+  }
+});
+
+test("a spliced line comment stops at the first logical newline regardless of the following text", () => {
+  const parser = createParser();
+  for (const tail of [
+    "int hidden;",
+    "/x",
+    "a/b",
+    "  /x",
+    "\\ /x",
+    "  //x",
+    "\\\n//x",
+    "//b\\\nc",
+    "",
+    "  ",
+  ]) {
+    const comment = `//a\\\n${tail}`;
+    const source = `${comment}\n/*b*/\nint next;`;
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    assert.deepEqual(
+      root.namedChildren.map((node) => [node.type, node.text]),
+      [
+        ["comment", comment],
+        ["comment", "/*b*/"],
+        ["external_declaration", "int next;"],
+      ],
+      source,
     );
   }
 });
@@ -95,9 +125,11 @@ test("literal leaves retain their physical spellings across escapes, trigraphs a
         ["line_splice", "\\\r\n"],
         ['"', '"'],
         ["string_content", "a"],
-        ["escape_sequence", "\\123"],
+        ["escape_prefix", "\\"],
+        ["escape_digits", "123"],
         ["string_content", "4"],
-        ["escape_sequence", "\\x4\\\nF"],
+        ["escape_prefix", "\\x"],
+        ["escape_digits", "4\\\nF"],
         ["string_content", "z?"],
         ["escape_sequence", "??/n"],
         ["escape_sequence", "\\?"],
@@ -108,15 +140,45 @@ test("literal leaves retain their physical spellings across escapes, trigraphs a
       ],
     },
     {
+      literal: '"??/\\\nx\\\n4fG\\u00a01\\U00012345"',
+      type: "string_literal",
+      leaves: [
+        ['"', '"'],
+        ["escape_prefix", "??/\\\nx"],
+        ["line_splice", "\\\n"],
+        ["escape_digits", "4f"],
+        ["string_content", "G"],
+        ["escape_prefix", "\\u"],
+        ["escape_digits", "00a0"],
+        ["string_content", "1"],
+        ["escape_prefix", "\\U"],
+        ["escape_digits", "00012345"],
+        ['"', '"'],
+      ],
+    },
+    {
+      literal: "U'ab'",
+      type: "character_constant",
+      leaves: [
+        ["encoding_prefix", "U"],
+        ["'", "'"],
+        ["character_content", "ab"],
+        ["'", "'"],
+      ],
+    },
+    {
       literal: "L'\\0\\18\\12\\\n3\\'\\\\\"'",
       type: "character_constant",
       leaves: [
         ["encoding_prefix", "L"],
         ["'", "'"],
-        ["escape_sequence", "\\0"],
-        ["escape_sequence", "\\1"],
+        ["escape_prefix", "\\"],
+        ["escape_digits", "0"],
+        ["escape_prefix", "\\"],
+        ["escape_digits", "1"],
         ["character_content", "8"],
-        ["escape_sequence", "\\12\\\n3"],
+        ["escape_prefix", "\\"],
+        ["escape_digits", "12\\\n3"],
         ["escape_sequence", "\\'"],
         ["escape_sequence", "\\\\"],
         ["character_content", '"'],
@@ -128,10 +190,53 @@ test("literal leaves retain their physical spellings across escapes, trigraphs a
     assert.equal(root.hasError, false, literal);
     const [node] = root.descendantsOfType(type);
     assert.equal(node.text, literal);
+    const items = node.children.flatMap((child) =>
+      child.childCount ? child.children : [child],
+    );
     assert.deepEqual(
-      node.children.map((child) => [child.type, child.text]),
+      items.map((child) => [child.type, child.text]),
       leaves,
     );
-    assert.ok(node.children.every((child) => child.childCount === 0));
+    assert.ok(items.every((child) => child.childCount === 0));
   }
+});
+
+test("invalid replacement escapes preserve logical characters, splices and adjacent escaped quotes", () => {
+  const parser = createParser();
+  for (const splice of ["\\\n", "\\ \t\n", "??/\r\n"]) {
+    const literal = `"\\${splice}q\\x${splice}\\u12\\"b"`;
+    const root = parser.parse(`#define M ('\\??'' ${literal})\n`).rootNode;
+    assert.equal(root.hasError, false, literal);
+    const [group] = root.descendantsOfType("pp_group");
+    assert.deepEqual(
+      group
+        .descendantsOfType([
+          "character_content",
+          "string_content",
+          "escape_sequence",
+          "line_splice",
+        ])
+        .map((node) => [node.type, node.text]),
+      [
+        ["character_content", "\\??'"],
+        ["string_content", `\\${splice}q\\x`],
+        ["line_splice", splice],
+        ["string_content", "\\u12"],
+        ["escape_sequence", '\\"'],
+        ["string_content", "b"],
+      ],
+    );
+  }
+});
+
+test("only logical comment delimiters separate the physical body", () => {
+  const source = "/\\\n*ab**cd*\\\n/ /**/ //\n//a\\\nb";
+  const root = createParser().parse(source).rootNode;
+  assert.equal(root.hasError, false);
+  assert.deepEqual(
+    root
+      .descendantsOfType("comment")
+      .map((node) => node.children.map((child) => child.text)),
+    [["/\\\n*", "ab**cd", "*\\\n/"], ["/*", "*/"], ["//"], ["//", "a\\\nb"]],
+  );
 });

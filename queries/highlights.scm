@@ -1,4 +1,9 @@
-(comment) @comment
+(comment
+  [
+    (comment_start)
+    (comment_text)
+    "*/"
+  ] @comment)
 
 (pp_number
   !constant) @number
@@ -48,7 +53,15 @@
     (line_splice)
   ] @string)
 
-(escape_sequence) @string.escape
+(escape_sequence
+  !digits) @string.escape
+
+(escape_sequence
+  [
+    (escape_prefix)
+    (line_splice)
+    (escape_digits)
+  ] @string.escape)
 
 (string_literal
   "\"" @punctuation.delimiter)

@@ -22,7 +22,58 @@ Variadic macro replacement preserves stringizing, pasting and preprocessing numb
         (pp_number)))))
 
 ==================
-An escaped dollar separates a preprocessing number from a following identifier
+A keyword macro name and __VA_OPT__ retain their C17 identifier roles
+==================
+#define if(x) __VA_OPT__(x)
+
+---
+
+(translation_unit
+  (control_line
+    name: (identifier)
+    parameters: (macro_parameters
+      (identifier))
+    replacement: (replacement_list
+      (preprocessing_token
+        (identifier))
+      (pp_group
+        (preprocessing_token
+          (identifier
+            (macro_parameter_reference)))))))
+
+==================
+A double colon spans a splice and respects neighboring bracket digraphs
+:cst
+==================
+#define M a::b :\
+: ::> <::>
+
+---
+
+0:0  - 2:0    translation_unit
+0:0  - 2:0      control_line
+0:0  - 0:1        "#"
+0:1  - 0:7        "define"
+0:8  - 0:9        name: identifier `M`
+0:10 - 1:10       replacement: replacement_list
+0:10 - 0:11         preprocessing_token
+0:10 - 0:11           identifier `a`
+0:11 - 0:13         preprocessing_token
+0:11 - 0:13           "::"
+0:13 - 0:14         preprocessing_token
+0:13 - 0:14           identifier `b`
+0:15 - 1:1          preprocessing_token
+0:15 - 1:1            "::"
+1:2  - 1:4          preprocessing_token
+1:2  - 1:4            "::"
+1:4  - 1:5          preprocessing_token
+1:4  - 1:5            ">"
+1:6  - 1:10         pp_group
+1:6  - 1:8            "["
+1:8  - 1:10           "]"
+
+==================
+A universal name for a dollar separates preprocessing numbers and identifiers
 ==================
 #define N 1\u0024p+7
 
@@ -47,6 +98,54 @@ An escaped dollar separates a preprocessing number from a following identifier
             (integer_digits)))))))
 
 ==================
+An ideographic space separates replacement tokens
+==================
+#define M a　b
+
+---
+
+(translation_unit
+  (control_line
+    name: (identifier)
+    replacement: (replacement_list
+      (preprocessing_token
+        (identifier))
+      (preprocessing_token
+        (identifier)))))
+
+==================
+A spliced line comment includes the next physical line
+==================
+// comment\
+int hidden;
+int next;
+
+---
+
+(translation_unit
+  (comment
+    (comment_start)
+    (comment_text))
+  (external_declaration
+    (declaration
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarators: (init_declarator_list
+        (init_declarator
+          declarator: (declarator
+            (direct_declarator
+              name: (identifier))))))))
+
+==================
+The STDC switch is checked before macro expansion
+:error
+==================
+#define SWITCH ON
+#pragma STDC FENV_ACCESS SWITCH
+
+---
+
+==================
 A character constant in a replacement list owns its spliced text and octal escape
 ==================
 #define CH L'a\
@@ -63,8 +162,37 @@ A character constant in a replacement list owns its spliced text and octal escap
           (encoding_prefix)
           (character_content)
           (line_splice)
-          (escape_sequence)
+          (escape_sequence
+            (escape_prefix)
+            digits: (escape_digits))
           (character_content))))))
+
+==================
+Invalid escapes stay in replacement text alongside valid escapes and paste operands
+==================
+#define M(x) (x ## "a\q\n\x" '\uD800')
+
+---
+
+(translation_unit
+  (control_line
+    name: (identifier)
+    parameters: (macro_parameters
+      (identifier))
+    replacement: (replacement_list
+      (pp_group
+        (preprocessing_token
+          (identifier
+            (macro_parameter_reference)))
+        (token_paste_operator)
+        (preprocessing_token
+          (string_literal
+            (string_content)
+            (escape_sequence)
+            (string_content)))
+        (preprocessing_token
+          (character_constant
+            (character_content)))))))
 
 ==================
 Includes distinguish header names from unexpanded operands
@@ -105,12 +233,34 @@ Includes distinguish header names from unexpanded operands
         (identifier)))))
 
 ==================
+A nonstandard pragma keeps unrecognized escapes as literal content
+==================
+#pragma vendor "a\q\n\x" '\uD800'
+
+---
+
+(translation_unit
+  (control_line
+    (pp_tokens
+      (preprocessing_token
+        (identifier))
+      (preprocessing_token
+        (string_literal
+          (string_content)
+          (escape_sequence)
+          (string_content)))
+      (preprocessing_token
+        (character_constant
+          (character_content))))))
+
+==================
 Line control, pragma, null and non-directives preserve their arguments
 ==================
 #line 10 "x.c"
 #pragma once
 #
-#custom option
+#foo
+#warning message
 _Pragma("once")
 
 ---
@@ -128,12 +278,66 @@ _Pragma("once")
   (non_directive
     (pp_tokens
       (preprocessing_token
+        (identifier))))
+  (non_directive
+    (pp_tokens
+      (preprocessing_token
         (identifier))
       (preprocessing_token
         (identifier))))
   (pragma_operator
     (string_literal
       (string_content))))
+
+==================
+Directive-only lists retain the include and the compound literal's conditional group
+==================
+enum E {
+#include "names.h"
+};
+int n = (T){
+#if A
+#include "values.h"
+#else
+#endif
+};
+---
+
+(translation_unit
+  (external_declaration
+    (declaration
+      specifiers: (declaration_specifiers
+        (type_specifier
+          (enum_specifier
+            tag: (identifier)
+            (enumerator_list
+              (control_line
+                argument: (header_name))))))))
+  (external_declaration
+    (declaration
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarators: (init_declarator_list
+        (init_declarator
+          declarator: (declarator
+            (direct_declarator
+              name: (identifier)))
+          initializer: (initializer
+            (postfix_expression
+              type: (type_name
+                (specifier_qualifier_list
+                  (type_specifier
+                    (typedef_name
+                      (identifier)))))
+              initializer: (initializer_list
+                (if_section
+                  (if_group
+                    condition: (pp_tokens
+                      (identifier))
+                    (control_line
+                      argument: (header_name)))
+                  (else_group)
+                  (endif_line))))))))))
 
 ==================
 Conditional array elements preserve the initializer on each branch
@@ -669,6 +873,41 @@ A crossed bracket inside parentheses leaves each unmatched delimiter separate
       (preprocessing_token))))
 
 ==================
+A variadic placeholder spelled as a named parameter is an identifier
+==================
+#define F(__VA_ARGS__)
+
+---
+
+(translation_unit
+  (control_line
+    name: (identifier)
+    parameters: (macro_parameters
+      (identifier))))
+
+==================
+Unpaired macro operators are ordinary replacement tokens
+==================
+#define F(x) ## #y x ##
+
+---
+
+(translation_unit
+  (control_line
+    name: (identifier)
+    parameters: (macro_parameters
+      (identifier))
+    replacement: (replacement_list
+      (preprocessing_token)
+      (preprocessing_token)
+      (preprocessing_token
+        (identifier))
+      (preprocessing_token
+        (identifier
+          (macro_parameter_reference)))
+      (preprocessing_token))))
+
+==================
 Only an adjacent parenthesis starts macro parameters
 ==================
 #define F(x)
@@ -692,7 +931,8 @@ Only an adjacent parenthesis starts macro parameters
           (identifier)))))
   (control_line
     name: (identifier)
-    (comment)
+    (comment
+      (comment_start))
     replacement: (replacement_list
       (pp_group
         (preprocessing_token
@@ -806,21 +1046,31 @@ int f(int x
                     (endif_line)))))))))))
 
 ==================
-An object-like macro needs whitespace before a nonempty replacement list
-:error
+Object-like replacements can start immediately after the macro name or a splice
 ==================
 #define N+1
-
----
-
-==================
-A line splice alone does not separate an object-like macro from its replacement
-:error
-==================
-#define N\
+#define M\
 [1]
 
 ---
+
+(translation_unit
+  (control_line
+    name: (identifier)
+    replacement: (replacement_list
+      (preprocessing_token)
+      (preprocessing_token
+        (pp_number
+          constant: (integer_constant
+            (integer_digits))))))
+  (control_line
+    name: (identifier)
+    replacement: (replacement_list
+      (pp_group
+        (preprocessing_token
+          (pp_number
+            constant: (integer_constant
+              (integer_digits))))))))
 
 ==================
 A forbidden universal character name cannot split into replacement tokens

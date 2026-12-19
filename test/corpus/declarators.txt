@@ -37,6 +37,29 @@ int *f(int), (*g)(int);
                       (type_specifier))))))))))))
 
 ==================
+An empty function declarator retains both parentheses without a parameter list
+:cst
+==================
+int f();
+---
+
+0:0 - 0:8   translation_unit
+0:0 - 0:8     external_declaration
+0:0 - 0:8       declaration
+0:0 - 0:3         specifiers: declaration_specifiers
+0:0 - 0:3           type_specifier
+0:0 - 0:3             "int"
+0:4 - 0:7         declarators: init_declarator_list
+0:4 - 0:7           init_declarator
+0:4 - 0:7             declarator: declarator
+0:4 - 0:7               direct_declarator
+0:4 - 0:5                 direct_declarator
+0:4 - 0:5                   function: identifier `f`
+0:5 - 0:6                 "("
+0:6 - 0:7                 ")"
+0:7 - 0:8         ";"
+
+==================
 Successive conditional types share one parameter and preserve both readings
 ==================
 int f(

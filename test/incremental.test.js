@@ -25,6 +25,26 @@ const nestedBranches = "#if BODY\n#if META\n#pragma n\n#endif\n".repeat(
 
 const histories = [
   {
+    name: "changing a numeric escape and a block closer restores the same boundaries",
+    source: "int a = '\\1234'; /* x */\n",
+    edits: [
+      { remove: "1234", insert: "x1f", hasError: false },
+      { remove: "*/", insert: "*", hasError: true },
+      { remove: "x *", insert: "x */", hasError: false },
+      { remove: "x1f", insert: "1234", hasError: false },
+    ],
+  },
+  {
+    name: "separating a double colon restores the closing bracket digraph",
+    source: "#define M <:x::>\nint after;",
+    edits: [
+      { remove: "::", insert: ": :", hasError: false },
+      { remove: ": :", insert: ":\\\n:", hasError: false },
+      { remove: "\\\n", insert: "/**/", hasError: false },
+      { remove: "/**/", insert: "", hasError: false },
+    ],
+  },
+  {
     name: "an intervening pragma switches between an operator and tokens when an operand changes",
     source: 'int v = F _Pragma("p") (x); int after;',
     edits: [
@@ -150,10 +170,23 @@ const histories = [
     name: "moving a paste to the edge and back updates the macro definition",
     source: "#define M a ## b\nint after;",
     edits: [
-      { remove: "a ## b", insert: "## b", hasError: true },
+      { remove: "a ## b", insert: "## b", hasError: false },
       { remove: "## b", insert: "a ## b", hasError: false },
-      { remove: "a ## b", insert: "a ##", hasError: true },
+      { remove: "a ## b", insert: "a ##", hasError: false },
       { remove: "a ##", insert: "a ## b", hasError: false },
+    ],
+  },
+  {
+    name: "moving the variadic placeholder between a replacement and a parameter list changes its role",
+    source: "#define F(...) __VA_ARGS__\nint after;\n",
+    edits: [
+      { remove: "...) __VA_ARGS__", insert: "__VA_ARGS__)", hasError: false },
+      { remove: "__VA_ARGS__)", insert: "__VA_ARGS__, ...)", hasError: false },
+      {
+        remove: "__VA_ARGS__, ...)",
+        insert: "x, ...) #__VA_ARGS__",
+        hasError: false,
+      },
     ],
   },
   {
@@ -161,9 +194,9 @@ const histories = [
     source: "#define F(x, ...) v.x + x(y) + y(x) + __VA_ARGS__\nint x;\n",
     edits: [
       { remove: "F(x,", insert: "F(y,", hasError: false },
-      { remove: "y, ...", insert: "y", hasError: true },
-      { remove: "v.x", insert: "p->y", hasError: true },
-      { remove: "F(y)", insert: "F (y)", hasError: true },
+      { remove: "y, ...", insert: "y", hasError: false },
+      { remove: "v.x", insert: "p->y", hasError: false },
+      { remove: "F(y)", insert: "F (y)", hasError: false },
       { remove: "F (y)", insert: "F(x, ...)", hasError: false },
     ],
   },
@@ -190,7 +223,7 @@ const histories = [
       { remove: "if (x)", insert: "@", hasError: false },
       { remove: "@", insert: "0xG", hasError: false },
       { remove: "0xG", insert: "## y", hasError: false },
-      { remove: "## y", insert: "##", hasError: true },
+      { remove: "## y", insert: "##", hasError: false },
       { remove: "##", insert: "@", hasError: false },
       { remove: "@", insert: "if ()", hasError: false },
       { remove: "if ()", insert: "int", hasError: false },
@@ -313,7 +346,7 @@ const histories = [
     name: "edits to macro parameters and delimiters update references and groups",
     source: "#define F(x) #x y #x\n#define LOOP } if (a) return\nint after;\n",
     edits: [
-      { remove: "F(x)", insert: "F(y)", hasError: true },
+      { remove: "F(x)", insert: "F(y)", hasError: false },
       { remove: "#x y #x", insert: "#y ## x #y", hasError: false },
       { remove: "F(y)", insert: "F (y)", hasError: false },
       { remove: "F (y)", insert: "F(y, ...)", hasError: false },
@@ -338,7 +371,7 @@ const histories = [
       { remove: "&&", insert: "OP", hasError: false },
       { remove: "008", insert: "NUMBER", hasError: false },
       { remove: "NUMBER", insert: "001", hasError: false },
-      { remove: "ON\n", insert: "ON extra\n", hasError: false },
+      { remove: "ON\n", insert: "ON extra\n", hasError: true },
       { remove: "ON extra", insert: "DEFAULT", hasError: false },
     ],
   },
@@ -433,11 +466,30 @@ const histories = [
     ],
   },
   {
-    name: "editing a dollar spelling splits and rejoins a preprocessing number",
+    name: "editing a floating suffix switches between a constant and a raw preprocessing number",
+    source: "#define N 1.0f\ndouble v = F(0x1p0Q);",
+    edits: [
+      { remove: "1.0f", insert: "1.0f1", hasError: false },
+      { remove: "f1", insert: "f16", hasError: false },
+      { remove: "Q", insert: "F1", hasError: false },
+      { remove: "F1", insert: "F16", hasError: false },
+      { remove: "f16", insert: "q", hasError: false },
+    ],
+  },
+  {
+    name: "a universal name splits the preprocessing number at a literal dollar",
     source: "#define N 1$a\n",
     edits: [
       { remove: "$", insert: "\\u0024", hasError: false },
       { remove: "\\u0024", insert: "$", hasError: false },
+    ],
+  },
+  {
+    name: "editing the text after a line splice preserves the comment boundary",
+    source: "//a\\\n  //b\nint next;\n",
+    edits: [
+      { remove: "//b", insert: "b", hasError: false },
+      { remove: "b", insert: "//c", hasError: false },
     ],
   },
   {
@@ -520,12 +572,63 @@ const histories = [
     source: "#define M u8\"a\\1234\\x41z\"\nint c=L'\\n';",
     edits: [
       { remove: "\\1234", insert: "\\18", hasError: false },
-      { remove: "\\x41", insert: "\\x", hasError: true },
+      { remove: "\\x41", insert: "\\x", hasError: false },
       { remove: "\\xz", insert: "\\x4\\\n1z", hasError: false },
       { remove: 'u8"', insert: 'u\\\n8\\\n"', hasError: false },
       { remove: 'z"', insert: "z", hasError: true },
       { remove: "z\nint", insert: 'z"\nint', hasError: false },
       { remove: "'\\n'", insert: "'n'", hasError: false },
+    ],
+  },
+  {
+    name: "editing the pragma name preserves literal boundaries up to the logical newline",
+    source: '#pragma vendor("\\q")\nint next;',
+    edits: [
+      { remove: "vendor", insert: "mes\\\nsage", hasError: false },
+      { remove: "\\q", insert: "\\n", hasError: false },
+      { remove: "mes\\\nsage", insert: "clang warning", hasError: false },
+      { remove: "\\n", insert: "\\x", hasError: false },
+      { remove: "clang", insert: "GCC", hasError: false },
+      { remove: "warning", insert: "vendor", hasError: false },
+    ],
+  },
+  {
+    name: "editing an escape switches the entire enclosing call between C and preprocessing tokens",
+    source: 'int i=F(G("a\\n"), y);\nint next;',
+    edits: [
+      { remove: "\\n", insert: "\\U0010FFFF", hasError: false },
+      { remove: "0FFFF", insert: "10000", hasError: false },
+      { remove: "10000", insert: "1000", hasError: false },
+      { remove: "1000", insert: "10000", hasError: false },
+      { remove: "\\U00110000", insert: "\\q", hasError: false },
+      { remove: "G(", insert: "int, G(", hasError: false },
+      { remove: "\\q", insert: "\\x41", hasError: false },
+      { remove: "int, G(", insert: "G(", hasError: false },
+    ],
+  },
+  {
+    name: "moving a quoted operand between direct and unexpanded directives restores its lexical context",
+    source: '#line F("\\q")\nint next;',
+    edits: [
+      { remove: 'F("\\q")', insert: '3 "\\q"', hasError: true },
+      { remove: '3 "\\q"', insert: '3 F("\\q")', hasError: false },
+      {
+        remove: 'line 3 F("\\q")',
+        insert: "if F('\\q')\n#endif",
+        hasError: false,
+      },
+      { remove: "F('\\q')", insert: "'\\q'", hasError: true },
+      { remove: "'\\q'", insert: "F('\\q')", hasError: false },
+    ],
+  },
+  {
+    name: "moving a literal between a replacement and an initializer changes escape validation",
+    source: '#define M "\\q";\nint next;',
+    edits: [
+      { remove: "#define M", insert: "char *p =", hasError: true },
+      { remove: "\\q", insert: "\\n", hasError: false },
+      { remove: "char *p =", insert: "#define M", hasError: false },
+      { remove: "\\n", insert: "\\q", hasError: false },
     ],
   },
   {
@@ -627,10 +730,10 @@ const histories = [
     ],
   },
   {
-    name: "removing and restoring separation repairs an object-like macro",
+    name: "spacing before a nonparenthesized replacement preserves the object-like definition",
     source: "#define N +1\nint n;\n",
     edits: [
-      { remove: "N +", insert: "N+", hasError: true },
+      { remove: "N +", insert: "N+", hasError: false },
       { remove: "N+", insert: "N/**/+", hasError: false },
     ],
   },
@@ -694,6 +797,21 @@ const histories = [
       { remove: "const", insert: "register", hasError: false },
       { remove: "register T", insert: "int T", hasError: false },
       { remove: "int T", insert: "const T", hasError: false },
+    ],
+  },
+  {
+    name: "editing a directive-only initializer updates the list and compound literal",
+    source: 'int n = (T){\n#if A\n#include "values.h"\n#endif\n}; int after;',
+    edits: [
+      { remove: '#include "values.h"', insert: "1,", hasError: false },
+      { remove: "1,", insert: ",", hasError: true },
+      { remove: ",", insert: "/* empty */", hasError: false },
+      {
+        remove: "#if A\n/* empty */\n#endif",
+        insert: "/* empty */",
+        hasError: true,
+      },
+      { remove: "/* empty */", insert: '#include "values.h"', hasError: false },
     ],
   },
   {
@@ -778,7 +896,7 @@ test("edits to adjacent macro names preserve definition kinds and match fresh pa
   const macroCount = 12;
   const editCount = 48;
   const seed = 17;
-  const gaps = ["", " ", "/**/", "\\\n"];
+  const gaps = ["", " ", "/**/", "\\\n", "　", "\\u3000"];
   const names = Array.from({ length: macroCount }, (_, i) => `M${i}`);
   const gapIndices = names.map(() => 0);
   let source = names.map((name) => `#define ${name}(x) x\n`).join("");

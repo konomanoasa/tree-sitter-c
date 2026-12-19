@@ -213,18 +213,30 @@ static void one_probe_covers_every_delimiter_in_a_long_replacement(void) {
 static void line_comment_ends_at_the_unspliced_newline_or_eof(void) {
   const char *spelling = "//?"
                          "?"
-                         "?/\r\n";
+                         "?/\r\n  //next";
   Input input = begin(
     "//?"
     "?"
-    "?/\r\n\r\nint"
+    "?/\r\n  //next\r\nint"
   );
-  expect_token(&input, TOK_COMMENT, spelling);
+  expect_token(&input, TOK_COMMENT_START, "//");
+  restore(&input);
+  expect_token(&input, TOK_COMMENT_TEXT, spelling + 2);
+  expect_token(&input, TOK_LINE_COMMENT_END, "");
   expect_token(&input, TOK_LAYOUT, "\r\n");
   expect_token(&input, TOK_KW_INT, "int");
   finish(&input);
   input = begin("//x\\\n");
-  expect_token(&input, TOK_COMMENT, "//x\\\n");
+  expect_token(&input, TOK_COMMENT_START, "//");
+  expect_token(&input, TOK_COMMENT_TEXT, "x\\\n");
+  expect_token(&input, TOK_LINE_COMMENT_END, "");
+  finish(&input);
+  input = begin("//x\\\nint hidden;\nint");
+  expect_token(&input, TOK_COMMENT_START, "//");
+  expect_token(&input, TOK_COMMENT_TEXT, "x\\\nint hidden;");
+  expect_token(&input, TOK_LINE_COMMENT_END, "");
+  expect_token(&input, TOK_LAYOUT, "\n");
+  expect_token(&input, TOK_KW_INT, "int");
   finish(&input);
 }
 
@@ -241,7 +253,9 @@ static void restored_atomic_context_distinguishes_the_pragma_parentheses(void) {
   expect_token(&input, TOK_STRING_OPEN, "\"");
   expect_token(&input, TOK_LITERAL_TEXT, "no");
   restore(&input);
-  expect_token(&input, TOK_ESCAPE_SEQUENCE, "\\x74e");
+  expect_token(&input, TOK_ESCAPE_PREFIX, "\\x");
+  restore(&input);
+  expect_token(&input, TOK_ESCAPE_DIGITS, "74e");
   expect_token(&input, TOK_LITERAL_CLOSE, "\"");
   restore(&input);
   expect_token(&input, TOK_P_RPAREN, ")");
@@ -256,7 +270,8 @@ directive_markers_keep_their_range_across_comments_and_splices(void) {
   Input input = begin("%:/**/i\\\nf X\n#else\n#// if\n");
   expect_token(&input, TOK_LAYOUT, "");
   expect_token(&input, TOK_IF_HASH, "%:");
-  expect_token(&input, TOK_COMMENT, "/**/");
+  expect_token(&input, TOK_COMMENT_START, "/*");
+  expect_token(&input, TOK_BLOCK_COMMENT_END, "*/");
   expect_token(&input, TOK_PP_IF, "i\\\nf");
   expect_token(&input, TOK_LAYOUT, " ");
   expect_token(&input, TOK_IDENTIFIER, "X");
@@ -266,14 +281,16 @@ directive_markers_keep_their_range_across_comments_and_splices(void) {
   expect_token(&input, TOK_DIRECTIVE_END, "\n");
   input.valid[TOK_DIRECTIVE_HASH] = false;
   expect_token(&input, TOK_EXTRA_DIRECTIVE_HASH, "#");
-  expect_token(&input, TOK_COMMENT, "// if");
+  expect_token(&input, TOK_COMMENT_START, "//");
+  expect_token(&input, TOK_COMMENT_TEXT, " if");
+  expect_token(&input, TOK_LINE_COMMENT_END, "");
   expect_token(&input, TOK_DIRECTIVE_END, "\n");
   finish(&input);
 }
 
 static void
 transparent_lookahead_preserves_a_long_comment_after_the_hash(void) {
-  const char *comment = "/* a directive name may follow a long comment */";
+  const char *comment = " a directive name may follow a long comment ";
   Input input =
     begin("#/* a directive name may follow a long comment */if X\n#endif\n");
   input.valid[TOK_TRANSPARENT_START] = false;
@@ -285,7 +302,10 @@ transparent_lookahead_preserves_a_long_comment_after_the_hash(void) {
   input.valid[TOK_TRANSPARENT_START] = true;
   expect_token(&input, TOK_TRANSPARENT_START, "");
   expect_token(&input, TOK_IF_HASH, "#");
-  expect_token(&input, TOK_COMMENT, comment);
+  expect_token(&input, TOK_COMMENT_START, "/*");
+  expect_token(&input, TOK_COMMENT_TEXT, comment);
+  restore(&input);
+  expect_token(&input, TOK_BLOCK_COMMENT_END, "*/");
   expect_token(&input, TOK_PP_IF, "if");
   expect_token(&input, TOK_LAYOUT, " ");
   expect_token(&input, TOK_IDENTIFIER, "X");
@@ -343,9 +363,9 @@ static void identifier_list_lookahead_keeps_the_open_paren_range(void) {
   tree_sitter_c_external_scanner_destroy(input.state);
 }
 
-static void a_dollar_in_an_identifier_preserves_the_whole_invalid_token(void) {
+static void a_dollar_and_splice_stay_inside_an_identifier(void) {
   Input input = begin("p$\\\nq+z");
-  expect_token(&input, TOK_INVALID_TOKEN, "p$\\\nq");
+  expect_token(&input, TOK_IDENTIFIER, "p$\\\nq");
   expect_token(&input, TOK_P_PLUS, "+");
   expect_token(&input, TOK_IDENTIFIER, "z");
   finish(&input);
@@ -434,13 +454,30 @@ static void call_lookahead_needs_the_closing_parenthesis(void) {
   }
 }
 
+static void restored_escapes_stop_at_the_last_logical_digit(void) {
+  Input input = begin("\"\\1234\\u\\\n00\\\na0f\"");
+  expect_token(&input, TOK_STRING_OPEN, "\"");
+  expect_token(&input, TOK_ESCAPE_PREFIX, "\\");
+  restore(&input);
+  expect_token(&input, TOK_ESCAPE_DIGITS, "123");
+  expect_token(&input, TOK_LITERAL_TEXT, "4");
+  expect_token(&input, TOK_ESCAPE_PREFIX, "\\u");
+  expect_token(&input, TOK_LINE_SPLICE, "\\\n");
+  restore(&input);
+  expect_token(&input, TOK_ESCAPE_DIGITS, "00\\\na0");
+  expect_token(&input, TOK_LITERAL_TEXT, "f");
+  expect_token(&input, TOK_LITERAL_CLOSE, "\"");
+  finish(&input);
+}
+
 int main(void) {
+  restored_escapes_stop_at_the_last_logical_digit();
   one_probe_covers_every_delimiter_in_a_long_replacement();
   restored_replacement_delimiters_bound_the_next_lookahead();
   call_lookahead_certifies_the_calls_before_another_form();
   call_lookahead_needs_the_closing_parenthesis();
   restored_numeric_parts_keep_their_original_ranges();
-  a_dollar_in_an_identifier_preserves_the_whole_invalid_token();
+  a_dollar_and_splice_stay_inside_an_identifier();
   restored_pp_group_keeps_nested_delimiters_and_raw_numbers();
   identifier_list_lookahead_keeps_the_open_paren_range();
   transparent_lookahead_preserves_a_long_comment_after_the_hash();

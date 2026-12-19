@@ -260,7 +260,7 @@ const samples = [
     ],
   },
   {
-    name: "literal escapes have their own capture in macro replacements while quoted header names stay whole",
+    name: "escape captures distinguish macro and pragma literals from quoted header names",
     spans: [
       ["#", "keyword.directive"],
       ["define", "keyword.directive.define"],
@@ -269,15 +269,24 @@ const samples = [
       [" "],
       ["u8", "string"],
       ['"', "punctuation.delimiter"],
-      ["a", "string"],
+      ["a\\q", "string"],
       ["\\n", "string.escape"],
       ["\\x41f", "string.escape"],
-      ["g", "string"],
+      ["\\U00110000", "string.escape"],
+      ["g\\x", "string"],
       ['"', "punctuation.delimiter"],
       [" "],
-      ["L'", "character"],
+      ["L'\\uD800", "character"],
       ["\\123", "string.escape"],
       ["4'", "character"],
+      ["\n"],
+      ["#", "keyword.directive"],
+      ["pragma", "keyword.directive"],
+      [" message "],
+      ['"', "punctuation.delimiter"],
+      ["\\q", "string"],
+      ["\\t", "string.escape"],
+      ['"', "punctuation.delimiter"],
       ["\n"],
       ["#", "keyword.directive"],
       ["include", "keyword.import"],
@@ -474,3 +483,28 @@ for (const { name, spans, checkFrom } of samples) {
     assert.deepEqual(actual.slice(start), expected.slice(start));
   });
 }
+
+test("comment and escape captures end at leaf boundaries", () => {
+  const root = createParser().parse(
+    '/* x */ char *s = "\\101\\x41\\n"; //ok',
+  ).rootNode;
+  assert.equal(root.hasError, false);
+  assert.deepEqual(
+    highlightQuery
+      .captures(root)
+      .filter(({ name }) => name === "comment" || name === "string.escape")
+      .map(({ node, name }) => [node.childCount, node.text, name]),
+    [
+      [0, "/*", "comment"],
+      [0, " x ", "comment"],
+      [0, "*/", "comment"],
+      [0, "\\", "string.escape"],
+      [0, "101", "string.escape"],
+      [0, "\\x", "string.escape"],
+      [0, "41", "string.escape"],
+      [0, "\\n", "string.escape"],
+      [0, "//", "comment"],
+      [0, "ok", "comment"],
+    ],
+  );
+});

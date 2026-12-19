@@ -5,7 +5,8 @@
 [![npm](https://img.shields.io/npm/v/@konomanoasa/tree-sitter-c)](https://www.npmjs.com/package/@konomanoasa/tree-sitter-c)
 [![PyPI](https://img.shields.io/pypi/v/konomanoasa-tree-sitter-c)](https://pypi.org/project/konomanoasa-tree-sitter-c/)
 
-[Tree-sitter](https://tree-sitter.github.io/tree-sitter/) grammar for C17.
+[Tree-sitter](https://tree-sitter.github.io/tree-sitter/) grammar for
+C17.
 
 ## Installation
 

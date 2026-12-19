@@ -1017,6 +1017,26 @@
     }
   },
   {
+    "type": "comment",
+    "named": true,
+    "extra": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "comment_start",
+          "named": true
+        },
+        {
+          "type": "comment_text",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "compound_statement",
     "named": true,
     "fields": {},
@@ -2635,11 +2655,19 @@
       "required": true,
       "types": [
         {
+          "type": "control_line",
+          "named": true
+        },
+        {
           "type": "enumerator",
           "named": true
         },
         {
           "type": "if_section",
+          "named": true
+        },
+        {
+          "type": "non_directive",
           "named": true
         }
       ]
@@ -2799,6 +2827,36 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "escape_sequence",
+    "named": true,
+    "fields": {
+      "digits": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "escape_digits",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "escape_prefix",
+          "named": true
+        },
+        {
+          "type": "line_splice",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -3985,6 +4043,10 @@
       "required": true,
       "types": [
         {
+          "type": "control_line",
+          "named": true
+        },
+        {
           "type": "designation",
           "named": true
         },
@@ -3994,6 +4056,10 @@
         },
         {
           "type": "initializer",
+          "named": true
+        },
+        {
+          "type": "non_directive",
           "named": true
         }
       ]
@@ -7172,6 +7238,10 @@
     "named": false
   },
   {
+    "type": "*/",
+    "named": false
+  },
+  {
     "type": "*=",
     "named": false
   },
@@ -7225,6 +7295,10 @@
   },
   {
     "type": ":",
+    "named": false
+  },
+  {
+    "type": "::",
     "named": false
   },
   {
@@ -7360,9 +7434,12 @@
     "named": false
   },
   {
-    "type": "comment",
-    "named": true,
-    "extra": true
+    "type": "comment_start",
+    "named": true
+  },
+  {
+    "type": "comment_text",
+    "named": true
   },
   {
     "type": "const",
@@ -7421,7 +7498,11 @@
     "named": false
   },
   {
-    "type": "escape_sequence",
+    "type": "escape_digits",
+    "named": true
+  },
+  {
+    "type": "escape_prefix",
     "named": true
   },
   {

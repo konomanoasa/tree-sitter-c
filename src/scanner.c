@@ -19,6 +19,7 @@ typedef enum {
   CONDITION,
   CONDITION_TOKENS,
   LINE_ARGUMENT,
+  LINE_FILE,
   ERROR_TEXT,
   PRAGMA_ARGUMENT,
   STDC_OPTION,
@@ -30,7 +31,9 @@ static bool in_directive(Mode mode) {
 }
 
 static bool in_replacement(Mode mode) {
-  return mode == REPLACEMENT_START || mode == REPLACEMENT;
+  return mode == AFTER_MACRO_NAME ||
+    mode == REPLACEMENT_START ||
+    mode == REPLACEMENT;
 }
 
 static bool structured_numbers(Mode mode) {
@@ -64,12 +67,10 @@ typedef struct {
   uint16_t count, index;
 } Matches;
 
-enum { OBJECT_MACRO, FUNCTION_MACRO, VARIADIC_MACRO };
-
 typedef struct {
   Matches stringified, references;
   uint16_t name_bytes;
-  uint8_t form, after_hash;
+  uint8_t variadic, after_hash;
 } Macro;
 
 typedef struct {
@@ -106,6 +107,7 @@ typedef struct {
 typedef struct {
   uint16_t mode, group;
   Literal literal;
+  char continuation;
   NumberCursor number;
   Context context, outer;
   uint32_t pp_depth, certain_calls;
@@ -130,7 +132,7 @@ typedef struct {
 typedef struct {
   uint8_t *data, *local;
   size_t length, capacity;
-  bool variadic_name, failed;
+  bool failed;
 } Word;
 
 typedef struct {
@@ -138,9 +140,8 @@ typedef struct {
   Word *word;
   char pending_character;
   NumberCursor *number;
-  const Macro *definition;
-  const uint8_t *parameter_data;
-  bool preprocessing, invalid_hash, invalid_variadic;
+  char *continuation;
+  bool preprocessing;
   int32_t after;
 } Reader;
 
@@ -197,8 +198,21 @@ static bool horizontal(int32_t c) {
   return c == ' ' || c == '\t' || c == '\v' || c == '\f';
 }
 
+static bool unicode_space(int32_t c) {
+  return c == 0x85 ||
+    c == 0xa0 ||
+    c == 0x1680 ||
+    c == 0x180e ||
+    (c >= 0x2000 && c <= 0x200a) ||
+    c == 0x2028 ||
+    c == 0x2029 ||
+    c == 0x202f ||
+    c == 0x205f ||
+    c == 0x3000;
+}
+
 static bool blank(int32_t c) {
-  return horizontal(c) || c == 0;
+  return horizontal(c) || c == 0 || unicode_space(c);
 }
 
 static bool consume_splice_newline(Reader *r, bool mark_backslash) {
@@ -299,6 +313,7 @@ typedef enum {
   INTEGER_SUFFIX_END,
   DECIMAL_POINT,
   EXPONENT_DIGITS,
+  FLOAT_F,
   FLOAT_SUFFIX,
   BAD_OCTAL,
   HEX_PREFIX,
@@ -306,6 +321,7 @@ typedef enum {
   HEX_FRACTION,
   EXPONENT_MARK,
   EXPONENT_SIGN,
+  FLOAT_F1,
   BAD_NUMBER
 } NumberState;
 
@@ -329,8 +345,9 @@ static bool exponent_marker(int32_t c) {
   return letter(c, 'e') || letter(c, 'p');
 }
 
-static bool floating_suffix(int32_t c) {
-  return letter(c, 'f') || letter(c, 'l');
+static NumberState start_floating_suffix(int32_t c) {
+  if (letter(c, 'f')) return FLOAT_F;
+  return letter(c, 'l') || letter(c, 'q') ? FLOAT_SUFFIX : BAD_NUMBER;
 }
 
 static bool integer_suffix(int32_t c) {
@@ -370,18 +387,20 @@ static NumberState number_step(Number *number, int32_t c) {
     case HEX_FRACTION:
       if (hex_digit(c)) return HEX_FRACTION;
       return letter(c, 'p') ? EXPONENT_MARK : BAD_NUMBER;
-    case DECIMAL_POINT:
-      if (digit) return DECIMAL_POINT;
-      if (letter(c, 'e')) return EXPONENT_MARK;
-      return floating_suffix(c) ? FLOAT_SUFFIX : BAD_NUMBER;
     case EXPONENT_MARK:
       if (c == '+' || c == '-') return EXPONENT_SIGN;
       return digit ? EXPONENT_DIGITS : BAD_NUMBER;
     case EXPONENT_SIGN:
       return digit ? EXPONENT_DIGITS : BAD_NUMBER;
+    case DECIMAL_POINT:
     case EXPONENT_DIGITS:
-      if (digit) return EXPONENT_DIGITS;
-      return floating_suffix(c) ? FLOAT_SUFFIX : BAD_NUMBER;
+      if (digit) return state;
+      if (state == DECIMAL_POINT && letter(c, 'e')) return EXPONENT_MARK;
+      return start_floating_suffix(c);
+    case FLOAT_F:
+      return c == '1' ? FLOAT_F1 : BAD_NUMBER;
+    case FLOAT_F1:
+      return c == '6' ? FLOAT_SUFFIX : BAD_NUMBER;
     case UNSIGNED_SUFFIX:
       number->long_letter = c;
       return letter(c, 'l') ? UNSIGNED_LONG_SUFFIX : BAD_NUMBER;
@@ -423,6 +442,14 @@ static int32_t universal_name(Reader *r, int32_t kind) {
   return value > INT32_MAX ? INT32_MAX : (int32_t)value;
 }
 
+static int32_t word_character(Reader *r, int32_t c) {
+  if (c != '\\') return c;
+  int32_t character = universal_name(r, logical(r));
+  // Preserve the separator for lookahead after an identifier or number.
+  r->after = unicode_space(character) ? character : c;
+  return character;
+}
+
 static Token lookup(const Spelling *table, size_t size, const char *word) {
   for (size_t i = 0; i < size; ++i) {
     if (strcmp(table[i].text, word) == 0) return table[i].token;
@@ -430,30 +457,49 @@ static Token lookup(const Spelling *table, size_t size, const char *word) {
   return TOK_IDENTIFIER;
 }
 
+static void escape_digits(Reader *r, char kind) {
+  int limit = kind == '0' ? 3 : kind == 'u' ? 4 : kind == 'U' ? 8 : 0;
+  int32_t c;
+  do {
+    mark(r);
+    if (limit && !--limit) break;
+    c = logical(r);
+  } while (kind == '0' ? c >= '0' && c <= '7' : hex_digit(c));
+}
+
 static Token escape_sequence(Reader *r) {
+  mark(r);
   int32_t c = read_logical(r, true);
-  if (c == 'x') {
-    if (!hex_digit(logical(r))) return TOKEN_COUNT;
-    do {
-      mark(r);
-    } while (hex_digit(logical(r)));
+  if (c == END || c == '\n') return TOKEN_COUNT;
+  bool octal = c >= '0' && c <= '7';
+  if (!r->pending_character && !(octal && r->continuation)) mark(r);
+  if (octal || c == 'x') {
+    if (!octal && !hex_digit(logical(r))) return TOK_INVALID_TOKEN;
+    if (!r->continuation) escape_digits(r, octal ? '0' : 'x');
   } else if (c == 'u' || c == 'U') {
-    int32_t character = universal_name(r, c);
-    if (character < 0 || character > 0x10ffff) return TOKEN_COUNT;
-    mark(r);
-  } else if (c >= '0' && c <= '7') {
-    mark(r);
-    for (int i = 1; i < 3; ++i) {
-      c = logical(r);
-      if (c < '0' || c > '7') break;
-      mark(r);
-    }
-  } else if (c > 0 && c < 128 && strchr("'\"?\\abfnrtv", (char)c)) {
-    if (!r->pending_character) mark(r);
+    if (universal_name(r, c) < 0) return TOK_INVALID_TOKEN;
+    if (!r->continuation) mark(r);
   } else {
-    return TOKEN_COUNT;
+    if (c <= 0 || c >= 128 || !strchr("'\"?\\abfnrtv", (char)c))
+      return TOK_INVALID_TOKEN;
+    return TOK_SIMPLE_ESCAPE;
   }
-  return TOK_ESCAPE_SEQUENCE;
+  if (r->continuation) *r->continuation = octal ? '0' : (char)c;
+  return TOK_ESCAPE_PREFIX;
+}
+
+static Token escape_argument(Reader *r) {
+  if (raw(r) == '\\' || raw(r) == '?') {
+    if (source_character(r, false) != '\\' || !consume_splice_newline(r, false))
+      return TOKEN_COUNT;
+    mark(r);
+    return TOK_LINE_SPLICE;
+  }
+  char kind = *r->continuation;
+  if (!hex_digit(logical(r))) return TOKEN_COUNT;
+  escape_digits(r, kind);
+  *r->continuation = 0;
+  return TOK_ESCAPE_DIGITS;
 }
 
 static char opening_quote(Token token) {
@@ -500,12 +546,19 @@ static Token literal_piece(Reader *r, Literal *literal) {
   return TOK_LITERAL_TEXT;
 }
 
-static bool consume_block_comment(Reader *r) {
-  bool star = false;
+static Token block_comment(Reader *r, bool split) {
+  bool star = false, body = false, first = true;
   for (;;) {
-    int32_t c = logical(r);
-    if (c == END) return false;
-    if (star && c == '/') return true;
+    if (split && !r->pending_character && raw(r) == '*') {
+      mark(r);
+      body = !first;
+    }
+    first = false;
+    int32_t c = source_character(r, false);
+    if (c == END) return TOKEN_COUNT;
+    if (c == '\\' && consume_splice_newline(r, false)) continue;
+    if (star && c == '/')
+      return body ? TOK_COMMENT_TEXT : TOK_BLOCK_COMMENT_END;
     star = c == '*';
   }
 }
@@ -514,7 +567,9 @@ static int32_t after_directive_space(Reader *r, int32_t c) {
   for (;;) {
     if (c == '/') {
       if (logical(r) != '*') return '/';
-      if (!consume_block_comment(r)) return END;
+      if (block_comment(r, false) == TOKEN_COUNT) return END;
+    } else if (c == '\\') {
+      if (!unicode_space(universal_name(r, logical(r)))) return c;
     } else if (!blank(c)) return c;
     c = logical(r);
   }
@@ -566,21 +621,18 @@ static bool literal_start(Reader *r, Mode mode, int32_t quote);
 static Token word_token(Reader *r, Mode mode, int32_t c, bool mark_word) {
   char word[sizeof("CX_LIMITED_RANGE") + 1];
   size_t length = 0;
-  bool has_dollar = false;
   int32_t next;
   if (r->word) r->word->length = 0;
   for (;;) {
-    has_dollar |= c == '$';
     if (r->word) append_character(r->word, c);
     if (length < sizeof(word) - 1)
       word[length++] = c > 0 && c < 128 ? (char)c : '?';
     if (mark_word) mark(r);
     next = logical(r);
-    c = next == '\\' ? universal_name(r, logical(r)) : next;
+    c = word_character(r, next);
     if (next != '$' && !decimal_digit(c) && !identifier_nondigit(c, false))
       break;
   }
-  if (has_dollar && mode != ERROR_TEXT) return TOK_INVALID_TOKEN;
   word[length] = '\0';
   if (
     (next == '"' || next == '\'') &&
@@ -593,11 +645,6 @@ static Token word_token(Reader *r, Mode mode, int32_t c, bool mark_word) {
     return TOK_ENCODING_PREFIX;
   if (mode == DIRECTIVE_NAME)
     return lookup(directive_names, COUNT(directive_names), word);
-  bool variadic_name =
-    (r->word || r->definition) && !strcmp(word, "__VA_ARGS__");
-  r->invalid_variadic =
-    r->definition && r->definition->form != VARIADIC_MACRO && variadic_name;
-  if (r->word) r->word->variadic_name = variadic_name;
   if (!in_directive(mode))
     return lookup(source_words, COUNT(source_words), word);
   if (
@@ -642,7 +689,7 @@ static bool pp_number_continues(Reader *r, int32_t last, int32_t c) {
     c == '.' ||
     c == '$' ||
     ((c == '+' || c == '-') && exponent_marker(last)) ||
-    identifier_nondigit(c == '\\' ? universal_name(r, logical(r)) : c, false);
+    identifier_nondigit(word_character(r, c), false);
 }
 
 static Token number(Reader *r, Mode mode, int32_t first, int32_t last) {
@@ -655,7 +702,6 @@ static Token number(Reader *r, Mode mode, int32_t first, int32_t last) {
   for (;;) {
     if (!next) mark(r);
     int32_t c = logical(r);
-    if (c == '\\') line_digits = false;
     if (!pp_number_continues(r, last, c)) break;
     if (!decimal_digit(c)) line_digits = false;
     n.state = number_step(&n, c);
@@ -682,7 +728,7 @@ static Token number(Reader *r, Mode mode, int32_t first, int32_t last) {
     if (next && n.state != HEX_PREFIX) has_tail = true;
     last = c;
   }
-  if (line_digits) return TOK_LINE_DIGITS;
+  if (line_digits && r->after != '\\') return TOK_LINE_DIGITS;
   if (in_directive(mode) && !pp) return TOK_PP_NUMBER;
   Token digits = number_token(n.state);
   if (pp && digits == TOKEN_COUNT) {
@@ -708,7 +754,7 @@ static bool number_digit(const NumberCursor *number, int32_t c) {
 
 static Token floating_continuation(int32_t c) {
   if (exponent_marker(c)) return TOK_EXPONENT_MARKER;
-  return floating_suffix(c) ? TOK_FLOATING_SUFFIX : 0;
+  return start_floating_suffix(c) != BAD_NUMBER ? TOK_FLOATING_SUFFIX : 0;
 }
 
 static Token number_piece(Reader *r, Mode mode) {
@@ -720,14 +766,13 @@ static Token number_piece(Reader *r, Mode mode) {
                                                         : TOK_NUMBER_END;
   }
   if (part == TOK_RAW_NUMBER_TAIL) {
-    int32_t c = logical(r);
-    if (!pp_number_continues(r, 0, c)) return TOKEN_COUNT;
+    int32_t last = 0, c = logical(r);
+    if (!pp_number_continues(r, last, c)) return TOKEN_COUNT;
     do {
       mark(r);
-      int32_t last = c;
+      last = c;
       c = logical(r);
-      if (!pp_number_continues(r, last, c)) break;
-    } while (true);
+    } while (pp_number_continues(r, last, c));
     r->number->part = 0;
     return part;
   }
@@ -776,7 +821,7 @@ static Token number_piece(Reader *r, Mode mode) {
         mark(r);
         c = logical(r);
       } while (decimal_digit(c));
-      if (floating_suffix(c)) next = TOK_FLOATING_SUFFIX;
+      if (start_floating_suffix(c) != BAD_NUMBER) next = TOK_FLOATING_SUFFIX;
       break;
     case TOK_INTEGER_SUFFIX:
       if (!integer_suffix(c)) return TOKEN_COUNT;
@@ -786,8 +831,10 @@ static Token number_piece(Reader *r, Mode mode) {
       } while (integer_suffix(c));
       break;
     case TOK_FLOATING_SUFFIX:
-      if (!floating_suffix(c)) return TOKEN_COUNT;
-      mark(r);
+      if (start_floating_suffix(c) == BAD_NUMBER) return TOKEN_COUNT;
+      do {
+        mark(r);
+      } while (decimal_digit(logical(r)));
       break;
     default:
       return TOKEN_COUNT;
@@ -798,20 +845,36 @@ static Token number_piece(Reader *r, Mode mode) {
   return part;
 }
 
-static Token comment(Reader *r, bool block) {
-  if (block) {
-    if (!consume_block_comment(r)) return TOKEN_COUNT;
-  } else {
-    int32_t c;
-    while ((c = raw(r)) != END && c != '\n' && c != '\r') {
-      if (source_character(r, false) == '\\') consume_splice_newline(r, false);
-    }
+static Token line_comment(Reader *r) {
+  bool body = false;
+  int32_t c;
+  while ((c = raw(r)) != END && c != '\n' && c != '\r') {
+    body = true;
+    if (source_character(r, false) == '\\') consume_splice_newline(r, false);
   }
-  mark(r);
-  return TOK_COMMENT;
+  return body ? TOK_COMMENT_TEXT : TOK_LINE_COMMENT_END;
 }
 
-static bool following_parameter(Reader *r, int32_t c);
+static Token comment(Reader *r, bool block) {
+  if (r->continuation) {
+    *r->continuation = block ? '*' : '/';
+    mark(r);
+  }
+  if (block) {
+    if (block_comment(r, false) == TOKEN_COUNT) return TOKEN_COUNT;
+  } else if (!r->continuation) line_comment(r);
+  if (!r->continuation) mark(r);
+  return TOK_COMMENT_START;
+}
+
+static Token continuation_piece(Reader *r) {
+  char kind = *r->continuation;
+  if (kind != '/' && kind != '*') return escape_argument(r);
+  Token part = kind == '/' ? line_comment(r) : block_comment(r, true);
+  if (kind == '/' || part == TOK_BLOCK_COMMENT_END) mark(r);
+  if (part != TOK_COMMENT_TEXT) *r->continuation = 0;
+  return part;
+}
 
 static Token punctuation(Reader *r, Mode mode, int32_t first) {
   const Spelling *candidates[COUNT(punctuators)];
@@ -833,17 +896,6 @@ static Token punctuation(Reader *r, Mode mode, int32_t first) {
     }
     if (!longer) break;
     c = logical(r);
-    if (
-      exact == TOK_P_HASH &&
-      r->definition &&
-      r->definition->form != OBJECT_MACRO
-    ) {
-      r->invalid_hash = true;
-      if (c != (first == '%' ? '%' : '#')) {
-        r->invalid_hash = !following_parameter(r, c);
-        return best;
-      }
-    }
     if (offset == 0) {
       if (first == '/' && (c == '/' || c == '*')) return comment(r, c == '*');
       if (first == '.' && decimal_digit(c)) return number(r, mode, '.', c);
@@ -874,8 +926,10 @@ static Token read_token(Reader *r, Mode mode, int32_t first) {
   int32_t character = first;
   if (first == '\\') {
     character = universal_name(r, logical(r));
-    if (character == INVALID_UCN && mode != ERROR_TEXT) return TOKEN_COUNT;
     if (character != INCOMPLETE_UCN) mark(r);
+    if (character == INVALID_UCN && mode != ERROR_TEXT)
+      return TOK_INVALID_TOKEN;
+    if (unicode_space(character)) return TOK_LAYOUT;
   }
   if (mode == INCLUDE_ARGUMENT && (first == '<' || first == '"'))
     return header_name(r, first);
@@ -907,14 +961,13 @@ static Token scan(Reader *r, Mode *next) {
     *next = LINE_START;
     return in_directive(mode) ? TOK_DIRECTIVE_END : TOK_LAYOUT;
   }
+  Token token;
   if (blank(first)) {
     while (blank(raw(r))) advance(r);
     mark(r);
-    if (mode == AFTER_MACRO_NAME) *next = REPLACEMENT_START;
-    return TOK_LAYOUT;
-  }
-  Token token = read_token(r, mode, first);
-  if (token == TOK_COMMENT) {
+    token = TOK_LAYOUT;
+  } else token = read_token(r, mode, first);
+  if (token == TOK_LAYOUT || token == TOK_COMMENT_START) {
     if (mode == AFTER_MACRO_NAME) *next = REPLACEMENT_START;
   } else if (
     mode == LINE_START &&
@@ -950,16 +1003,15 @@ static Token scan(Reader *r, Mode *next) {
     }
   } else if (mode == MACRO_NAME && token == TOK_IDENTIFIER)
     *next = AFTER_MACRO_NAME;
-  else if (mode == AFTER_MACRO_NAME) {
-    if (token != TOK_P_LPAREN) return TOKEN_COUNT;
+  else if (mode == AFTER_MACRO_NAME && token == TOK_P_LPAREN) {
     token = TOK_MACRO_OPEN;
     *next = MACRO_PARAMETERS;
   } else if (mode == MACRO_PARAMETERS) {
     if (token == TOK_P_RPAREN) *next = REPLACEMENT_START;
-  } else if (mode == REPLACEMENT_START) *next = REPLACEMENT;
+  } else if (in_replacement(mode)) *next = REPLACEMENT;
   else if (token == TOK_STDC) *next = STDC_OPTION;
   else if (token == TOK_STDC_OPTION) *next = STDC_SWITCH;
-  else if (!structured_numbers(mode) && mode != ERROR_TEXT)
+  else if (!structured_numbers(mode) && mode != ERROR_TEXT && mode != LINE_FILE)
     *next = DIRECTIVE_BODY;
   return token;
 }
@@ -1028,14 +1080,18 @@ static Token probe_piece(TokenProbe *p, Literal *literal) {
   return p->failed ? TOKEN_COUNT : token;
 }
 
-static bool probe_literal(TokenProbe *p, char quote) {
+typedef enum { INCOMPLETE_LITERAL, PP_LITERAL, C_LITERAL } LiteralForm;
+
+static LiteralForm probe_literal(TokenProbe *p, char quote) {
   Literal literal = {.quote = quote};
-  bool content = quote == '"';
+  LiteralForm form = quote == '"' ? C_LITERAL : INCOMPLETE_LITERAL;
   for (;;) {
     Token part = probe_piece(p, &literal);
-    if (part == TOKEN_COUNT) return false;
-    if (part == TOK_LITERAL_CLOSE) return content;
-    if (part != TOK_LINE_SPLICE) content = true;
+    if (part == TOKEN_COUNT) return INCOMPLETE_LITERAL;
+    if (part == TOK_LITERAL_CLOSE) return form;
+    if (part == TOK_INVALID_TOKEN) form = PP_LITERAL;
+    else if (part != TOK_LINE_SPLICE && form == INCOMPLETE_LITERAL)
+      form = C_LITERAL;
   }
 }
 
@@ -1048,17 +1104,25 @@ static Token probe_token(TokenProbe *p) {
     } while (token == TOK_LINE_SPLICE);
   }
   char quote = opening_quote(token);
-  return quote && !probe_literal(p, quote) ? TOKEN_COUNT : token;
+  if (!quote) return token;
+  LiteralForm form = probe_literal(p, quote);
+  if (form == INCOMPLETE_LITERAL) return TOKEN_COUNT;
+  // A closed preprocessing literal can rule out a C argument without ending the group.
+  if (form == PP_LITERAL && p->preprocessing && !p->pragma_count)
+    return TOK_OTHER_PREPROCESSING_TOKEN;
+  return token;
 }
 
 static const Token pragma_operand[] =
   {TOK_P_LPAREN, TOK_STRING_OPEN, TOK_P_RPAREN};
 
-static Token next_source_token(TokenProbe *p) {
+static Token read_source_token(TokenProbe *p, bool *directives) {
   for (;;) {
     Mode before = p->mode;
     Token token = probe_token(p);
     if (token == TOKEN_COUNT) return token;
+    if (directives && (token == TOK_DIRECTIVE_HASH || token == TOK_IF_HASH))
+      *directives = true;
     if (token == TOK_IF_HASH) {
       ++p->depth;
       return token;
@@ -1074,7 +1138,7 @@ static Token next_source_token(TokenProbe *p) {
     if (
       in_directive(before) ||
       token == TOK_LAYOUT ||
-      token == TOK_COMMENT ||
+      token == TOK_COMMENT_START ||
       token == TOK_DIRECTIVE_HASH ||
       token == TOK_BRANCH_HASH
     )
@@ -1101,6 +1165,10 @@ static Token next_source_token(TokenProbe *p) {
       }
     }
   }
+}
+
+static Token next_source_token(TokenProbe *p) {
+  return read_source_token(p, NULL);
 }
 
 static void inspect_group(TokenProbe *p, Scanner *state) {
@@ -1183,7 +1251,7 @@ static bool literal_start(Reader *r, Mode mode, int32_t quote) {
   if (mode != ERROR_TEXT) return true;
   TokenProbe probe;
   init_probe(&probe, r->lexer, mode);
-  bool complete = probe_literal(&probe, (char)quote);
+  bool complete = probe_literal(&probe, (char)quote) != INCOMPLETE_LITERAL;
   finish_probe(&probe);
   return complete;
 }
@@ -1194,7 +1262,7 @@ static void rewind_probe(TokenProbe *probe) {
 
 static bool trivia_token(Token token) {
   return token == TOK_LAYOUT ||
-    token == TOK_COMMENT ||
+    token == TOK_COMMENT_START ||
     token == TOK_LINE_SPLICE;
 }
 
@@ -1218,7 +1286,9 @@ static bool complete_line(Reader *r) {
     token = probe_piece(&probe, NULL);
   } while (trivia_token(token));
   if (token == TOK_STRING_OPEN)
-    token = probe_literal(&probe, '"') ? next_nontrivia(&probe) : TOKEN_COUNT;
+    token = probe_literal(&probe, '"') != INCOMPLETE_LITERAL
+      ? next_nontrivia(&probe)
+      : TOKEN_COUNT;
   finish_probe(&probe);
   return end_token(token);
 }
@@ -1299,7 +1369,12 @@ static bool save_names(
 
 static bool
 saved_parameter(const Macro *macro, const uint8_t *data, const Word *word) {
-  if (macro->form == VARIADIC_MACRO && word->variadic_name) return true;
+  if (
+    macro->variadic &&
+    word->length == sizeof("__VA_ARGS__") - 1 &&
+    !memcmp(word->data, "__VA_ARGS__", word->length)
+  )
+    return true;
   for (unsigned i = 0; !word->failed && i < macro->name_bytes;) {
     uint16_t bytes;
     memcpy(&bytes, data + i, sizeof(bytes));
@@ -1326,32 +1401,13 @@ static bool macro_parameter(
                        );
 }
 
-static bool following_parameter(Reader *r, int32_t c) {
-  c = after_directive_space(r, c);
-  if (c == '\\') c = universal_name(r, logical(r));
-  if (!identifier_nondigit(c, true)) return false;
-  uint8_t local[64];
-  Word word = local_word(local, COUNT(local));
-  Reader probe = *r;
-  probe.word = &word;
-  Macro macro = *r->definition;
-  bool unknown = macro.stringified.count &&
-    macro.stringified.index == (MACRO_CAPACITY - macro.name_bytes) * 8;
-  bool parameter =
-    word_token(&probe, REPLACEMENT, c, false) == TOK_IDENTIFIER &&
-    !probe.invalid_variadic &&
-    (unknown || macro_parameter(&macro, r->parameter_data, &word, true));
-  free_word(&word);
-  return parameter;
-}
-
 static void
 inspect_definition(TSLexer *lexer, Macro *macro, uint8_t *decisions) {
   TokenProbe probe;
   init_probe(&probe, lexer, DIRECTIVE_BODY);
   Word word = {0}, *parameters = NULL;
   size_t count = 0, capacity = 0;
-  bool variadic = false, header = true, after_hash = false;
+  bool header = true, after_hash = false;
   uint8_t references[MACRO_CAPACITY];
   probe.word = &word;
   for (;;) {
@@ -1359,7 +1415,6 @@ inspect_definition(TSLexer *lexer, Macro *macro, uint8_t *decisions) {
     if (word.failed) break;
     if (header) {
       if (t == TOK_P_RPAREN) {
-        if (variadic) macro->form = VARIADIC_MACRO;
         if (save_names(macro, decisions, parameters, count, MACRO_CAPACITY))
           break;
         header = false;
@@ -1378,7 +1433,7 @@ inspect_definition(TSLexer *lexer, Macro *macro, uint8_t *decisions) {
         }
         parameters[count++] = word;
         word = (Word){0};
-      } else if (t == TOK_P_ELLIPSIS) variadic = true;
+      } else if (t == TOK_P_ELLIPSIS) macro->variadic = true;
       else if (t != TOK_P_COMMA) break;
     } else {
       if (end_token(t)) break;
@@ -1534,7 +1589,7 @@ static bool starts_directive(Token token) {
 
 static bool has_following_preprocessing_token(TSLexer *lexer) {
   TokenProbe probe;
-  init_probe(&probe, lexer, DIRECTIVE_BODY);
+  init_probe(&probe, lexer, REPLACEMENT);
   Token token = next_nontrivia(&probe);
   finish_probe(&probe);
   return !end_token(token);
@@ -1629,7 +1684,7 @@ typedef struct {
   uint16_t values[SIDES], types, declarators, items;
   uint32_t questions, commas, index;
   bool filled, assignment, declaration, strings, callee, raw, call;
-  bool whole, owner, sections;
+  bool whole, owner, sections, directives;
   bool continued, fragment;
   bool typed;
 } Span;
@@ -1680,6 +1735,7 @@ static bool complete_value(const Span *s) {
 
 static unsigned span_readings(const Span *s) {
   if (s->raw) return 0;
+  if (s->open == TOK_P_LBRACE && !s->filled && s->directives) return LIST;
   bool value = complete_value(s), single = value && !s->commas;
   bool constant = single && !s->assignment && !s->section;
   bool expression = value && s->section != PART_SECTION;
@@ -2360,7 +2416,6 @@ static void parse_token(Readings *r, Token t) {
     }
     Span inner =
       open_span(section && !open_readings(s) ? &section->loose : s, t);
-    inner.filled = inner.kind == MEMBERS;
     if (t == TOK_P_LPAREN) inner.index = r->parentheses++;
     r->spans[r->depth++] = inner;
   } else if (delimiter(t)) {
@@ -2419,7 +2474,7 @@ static GroupForm inspect_operand(
   const GroupForm run = group_form(positions(&r->spans[0]), true);
   bool chain = true, first = true;
   for (unsigned agreed = 0; agreed < WINDOW && !r->failed;) {
-    Token t = next_source_token(p);
+    Token t = read_source_token(p, &r->spans[r->depth - 1].directives);
     if (r->depth == 1 && section_token(t)) continue;
     if (r->depth == 1)
       ended = group_form(complete_value(&r->spans[0]), complete_value(&cast));
@@ -2484,7 +2539,7 @@ static GroupForm read_parentheses(
   bool size = context.previous == SIZE_OPERATOR;
   bool operand = size || context.previous == ALIGNMENT_WORD;
   while (r.depth > 1 && !r.failed) {
-    Token t = next_source_token(&probe);
+    Token t = read_source_token(&probe, &r.spans[r.depth - 1].directives);
     if (end_token(t)) break;
     parse_token(&r, t);
     const Span *contents = &r.spans[1];
@@ -2735,26 +2790,25 @@ scan_replacement(Reader *r, Mode *next, Scanner *state, const uint8_t *data) {
   Macro *macro = &state->macro;
   uint8_t local[64];
   Word operand = local_word(local, COUNT(local));
-  if (macro->name_bytes || macro->form == VARIADIC_MACRO) r->word = &operand;
-  r->definition = macro;
-  r->parameter_data = data;
+  if (macro->name_bytes || macro->variadic) r->word = &operand;
   Token token = scan(r, next);
   if (!trivia_token(token)) {
-    if (token == TOK_IDENTIFIER) {
-      if (macro_parameter(macro, data, &operand, macro->after_hash))
-        token = macro->after_hash ? TOK_STRINGIFIED_PARAMETER
-                                  : TOK_MACRO_PARAMETER_REFERENCE;
-      if (r->invalid_variadic) token = TOK_INVALID_TOKEN;
-    }
+    if (
+      token == TOK_IDENTIFIER &&
+      macro_parameter(macro, data, &operand, macro->after_hash)
+    )
+      token = macro->after_hash ? TOK_STRINGIFIED_PARAMETER
+                                : TOK_MACRO_PARAMETER_REFERENCE;
     macro->after_hash = token == TOK_P_HASH;
   }
   free_word(&operand);
   r->word = NULL;
-  if (token == TOK_P_HASH && r->invalid_hash) return TOK_INVALID_TOKEN;
-  if (token == TOK_P_PASTE)
-    return mode == REPLACEMENT && has_following_preprocessing_token(r->lexer)
-      ? TOK_PASTE_OPERATOR
-      : TOK_INVALID_TOKEN;
+  if (
+    token == TOK_P_PASTE &&
+    mode == REPLACEMENT &&
+    has_following_preprocessing_token(r->lexer)
+  )
+    return TOK_PASTE_OPERATOR;
   return token;
 }
 
@@ -2886,7 +2940,7 @@ static bool read_next_token(Reader *r, Scanner *state, Token token) {
   int32_t c = r->after;
   while (blank(c) || c == '\n') {
     if (c == '\n') mode = LINE_START;
-    c = logical(r);
+    c = word_character(r, logical(r));
   }
   bool complete = token == TOK_P_SEMI || token == TOK_DIRECTIVE_END;
   if (c != '#' && c != '%' && (complete || (c != '/' && c != '_')))
@@ -3017,7 +3071,7 @@ static void update_group(Scanner *state, Mode mode, Token token) {
     state->group = IN_CONTROL_LINE;
   else if (
     token == TOK_PRAGMA_CLOSE ||
-    (token == TOK_COMMENT && !in_directive(mode)) ||
+    (token == TOK_COMMENT_START && !in_directive(mode)) ||
     (token == TOK_LAYOUT && phase == AFTER_TRIVIA)
   )
     state->group = AFTER_TRIVIA;
@@ -3056,8 +3110,10 @@ static Token source_token(
   state->mode = next;
   if (replacement || mode == CONDITION_TOKENS || state->pp_depth)
     token = preprocessing_token(r->lexer, state, token);
-  else if (token == TOK_LINE_DIGITS && !complete_line(r)) token = TOK_PP_NUMBER;
-  else if (!in_directive(mode)) {
+  else if (token == TOK_LINE_DIGITS) {
+    if (complete_line(r)) state->mode = LINE_FILE;
+    else token = TOK_PP_NUMBER;
+  } else if (!in_directive(mode)) {
     if (token == TOK_P_LPAREN) token = open_parenthesis(r->lexer, state, valid);
     else if (
       token == TOK_KW__ATOMIC &&
@@ -3098,19 +3154,30 @@ bool tree_sitter_c_external_scanner_scan(
   Reader reader = {
     .lexer = lexer,
     .number = &next.number,
+    .continuation = &next.continuation,
     .preprocessing = next.pp_depth != 0
   };
   mark(&reader);
   Token token;
-  if (next.number.part) token = number_piece(&reader, next.mode);
+  if (next.continuation) token = continuation_piece(&reader);
+  else if (next.number.part) token = number_piece(&reader, next.mode);
   else if (
     next.literal.quote &&
     valid[TOK_LITERAL_TEXT] &&
     lexer->lookahead != '\n' &&
     lexer->lookahead != '\r'
-  )
+  ) {
     token = literal_piece(&reader, &next.literal);
-  else {
+    if (token == TOK_INVALID_TOKEN) {
+      bool preprocessing = next.pp_depth ||
+        next.context.pragmas ||
+        in_replacement(next.mode) ||
+        next.mode == CONDITION_TOKENS ||
+        next.mode == DIRECTIVE_BODY ||
+        next.mode == ERROR_TEXT;
+      token = preprocessing ? TOK_LITERAL_TEXT : TOKEN_COUNT;
+    }
+  } else {
     Token marker = start_marker(lexer, &next, valid);
     if (marker == TOKEN_COUNT) {
       marker = group_marker(lexer, &next, valid);
@@ -3124,11 +3191,14 @@ bool tree_sitter_c_external_scanner_scan(
     token = source_token(&reader, &next, storage->macro_data, valid);
   }
   if (token == TOKEN_COUNT || !valid[token]) return false;
-  if (token == TOK_MACRO_OPEN) {
-    next.macro.form = FUNCTION_MACRO;
+  if (token == TOK_MACRO_OPEN)
     inspect_definition(lexer, &next.macro, storage->macro_data);
-  }
-  if (!next.pp_depth && next.mode == LINE_START && possible_hash(lexer))
+  if (
+    !next.continuation &&
+    !next.pp_depth &&
+    next.mode == LINE_START &&
+    possible_hash(lexer)
+  )
     prepare_group(lexer, &next);
   finish_token(&reader, &next, token);
   storage->state = next;
