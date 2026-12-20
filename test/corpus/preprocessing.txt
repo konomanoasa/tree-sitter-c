@@ -145,6 +145,8 @@ The STDC switch is checked before macro expansion
 
 ---
 
+
+
 ==================
 A character constant in a replacement list owns its spliced text and octal escape
 ==================
@@ -209,9 +211,11 @@ Includes distinguish header names from unexpanded operands
 
 (translation_unit
   (control_line
-    argument: (header_name))
+    argument: (header_name
+      (header_text)))
   (control_line
-    argument: (header_name))
+    argument: (header_name
+      (header_text)))
   (control_line
     argument: (pp_tokens
       (preprocessing_token
@@ -228,7 +232,8 @@ Includes distinguish header names from unexpanded operands
   (control_line
     argument: (pp_tokens
       (preprocessing_token
-        (header_name))
+        (header_name
+          (header_text)))
       (preprocessing_token
         (identifier)))))
 
@@ -312,7 +317,8 @@ int n = (T){
             tag: (identifier)
             (enumerator_list
               (control_line
-                argument: (header_name))))))))
+                argument: (header_name
+                  (header_text)))))))))
   (external_declaration
     (declaration
       specifiers: (declaration_specifiers
@@ -335,7 +341,8 @@ int n = (T){
                     condition: (pp_tokens
                       (identifier))
                     (control_line
-                      argument: (header_name)))
+                      argument: (header_name
+                        (header_text))))
                   (else_group)
                   (endif_line))))))))))
 
@@ -523,7 +530,7 @@ int a;
             (identifier)))))))
 
 ==================
-Conditional qualifiers and scalar or braced initializers retain their declaration
+A split qualifier stays separate from the declaration with complete alternative initializers
 ==================
 extern
 #if READ_ONLY
@@ -539,16 +546,20 @@ int n =
 ---
 
 (translation_unit
+  (pp_tokens
+    (preprocessing_token
+      (identifier)))
+  (if_section
+    (if_group
+      condition: (pp_tokens
+        (identifier))
+      (pp_tokens
+        (preprocessing_token
+          (identifier))))
+    (endif_line))
   (external_declaration
     (declaration
       specifiers: (declaration_specifiers
-        (storage_class_specifier)
-        (if_section
-          (if_group
-            condition: (pp_tokens
-              (identifier))
-            (type_qualifier))
-          (endif_line))
         (type_specifier))
       declarators: (init_declarator_list
         (init_declarator
@@ -962,7 +973,9 @@ A noninitial identifier character and an incomplete universal name keep distinct
       (preprocessing_token
         (other_preprocessing_token))
       (preprocessing_token
-        (identifier)))))
+        (pp_number
+          constant: (integer_constant
+            (integer_digits)))))))
 
 ==================
 Nested conditional groups retain every branch in source order
@@ -1079,6 +1092,8 @@ A forbidden universal character name cannot split into replacement tokens
 #define N 1\uD800
 
 ---
+
+
 
 ==================
 A hash after an ordinary token on the same logical line cannot start a directive

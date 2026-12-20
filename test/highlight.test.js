@@ -66,7 +66,7 @@ test("old-style definitions identify their own parameters through grouped and re
     );
 });
 
-test("declarator roles follow each binding through parentheses, arrays, pointers and conditional specifiers", () => {
+test("declarator roles follow local specifiers through parentheses, arrays, pointers and conditional lists", () => {
   const source = [
     "typedef int A, *B, (*C)(int), D[4];",
     "int (f)(void) { return 0; } int (*fp)(int); int *(((g)))(int);",
@@ -89,18 +89,63 @@ test("declarator roles follow each binding through parentheses, arrays, pointers
     "R;",
   ].join("\n");
   for (const [role, names] of Object.entries({
-    "type.definition": ["A", "B", "C", "D", "E", "L", "R"],
+    "type.definition": ["A", "B", "C", "D", "S", "L", "R"],
     function: ["f", "g", "p"],
-    variable: ["fp"],
+    variable: ["fp", "E", "ambiguous"],
     "variable.parameter": ["x", "cb", "y", "u"],
     "variable.member": ["a", "member", "bit"],
-    type: ["S"],
   }))
     assert.deepEqual(
       identifierCaptures(source, role).map(([name]) => name),
       names,
       role,
     );
+});
+
+test("split headers and detached braces supply no function or label captures", () => {
+  const source = [
+    "#if A",
+    "int f(void)",
+    "#else",
+    "int g(void)",
+    "#endif",
+    "{",
+    "#ifdef B",
+    "L:",
+    "#else",
+    "M:",
+    "#endif",
+    "goto",
+    "#ifdef C",
+    "L",
+    "#else",
+    "M",
+    "#endif",
+    ";}",
+    "void complete(){ L: goto L; }",
+  ].join("\n");
+  assert.deepEqual(
+    identifierCaptures(source, "function").map(([text]) => text),
+    ["complete"],
+  );
+  assert.deepEqual(
+    identifierCaptures(source, "label").map(([text]) => text),
+    ["L", "L"],
+  );
+});
+
+test("operators inside a split value receive no C operator captures", () => {
+  const source =
+    "int n = 1\n#if A\n+\n#else\n-\n#endif\n2\n#if B\n? 3 : 4\n#endif\n;";
+  const root = createParser().parse(source).rootNode;
+  assert.equal(root.hasError, false);
+  assert.deepEqual(
+    highlightQuery
+      .captures(root)
+      .filter(({ name }) => name === "operator")
+      .map(({ node }) => node.text),
+    ["="],
+  );
 });
 
 test("floating significands have the same leaf captures inside and outside a macro", () => {
@@ -173,6 +218,36 @@ test("only the directive operand and C pragma operator are highlighted among pre
 });
 
 const samples = [
+  {
+    name: "detached record fragments stay neutral beside a complete definition and reference",
+    spans: [
+      ["#if", "keyword.directive"],
+      [" ONE\nstruct S\n"],
+      ["#else", "keyword.directive"],
+      ["\nunion U\n"],
+      ["#endif", "keyword.directive"],
+      ["\n"],
+      ["{", "punctuation.bracket"],
+      ["int x"],
+      [";", "punctuation.delimiter"],
+      ["}", "punctuation.bracket"],
+      [";", "punctuation.delimiter"],
+      [" "],
+      ["enum", "keyword.type"],
+      [" "],
+      ["E", "type.definition"],
+      [" "],
+      ["{", "punctuation.bracket"],
+      ["A", "constant"],
+      ["}", "punctuation.bracket"],
+      [";", "punctuation.delimiter"],
+      [" "],
+      ["struct", "keyword.type"],
+      [" "],
+      ["S", "type"],
+      [";", "punctuation.delimiter"],
+    ],
+  },
   {
     name: "only recognized stringification and paste operators receive operator captures",
     checkFrom: "#x",
@@ -276,9 +351,12 @@ const samples = [
       ["g\\x", "string"],
       ['"', "punctuation.delimiter"],
       [" "],
-      ["L'\\uD800", "character"],
+      ["L", "character"],
+      ["'", "punctuation.delimiter"],
+      ["\\uD800", "character"],
       ["\\123", "string.escape"],
-      ["4'", "character"],
+      ["4", "character"],
+      ["'", "punctuation.delimiter"],
       ["\n"],
       ["#", "keyword.directive"],
       ["pragma", "keyword.directive"],

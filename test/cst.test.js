@@ -240,3 +240,30 @@ test("only logical comment delimiters separate the physical body", () => {
     [["/\\\n*", "ab**cd", "*\\\n/"], ["/*", "*/"], ["//"], ["//", "a\\\nb"]],
   );
 });
+
+test("a UTF-16 buffer boundary inside a character preserves one identifier", () => {
+  const parser = createParser();
+  const source = "int a𝒜b;";
+  const index = source.indexOf("𝒜");
+  const root = parser.parse(source, null, { bufferSize: index + 2 }).rootNode;
+  assert.equal(root.hasError, false, source);
+  assert.equal(root.descendantForIndex(index).text, "a𝒜b", source);
+});
+
+test("header delimiters and universal character names keep their source boundaries", () => {
+  const root = createParser().parse(
+    '#include <sub/a.h>\n#include "a.h"\nint a\\u03C0b, a\\U000003C0b;',
+  ).rootNode;
+  assert.equal(root.hasError, false);
+  assert.deepEqual(
+    root
+      .descendantsOfType(["header_name", "identifier"])
+      .map((n) => n.children.map((c) => c.text)),
+    [
+      ["<", "sub/a.h", ">"],
+      ['"', "a.h", '"'],
+      ["a", "\\u", "03C0", "b"],
+      ["a", "\\U", "000003C0", "b"],
+    ],
+  );
+});

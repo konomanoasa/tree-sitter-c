@@ -1,4 +1,56 @@
 ==================
+An initializer split at an operator retains its tokens and nested section
+==================
+int x = 1 +
+#if A
+2 * 3
+#else
+4
+#endif
+;
+
+---
+
+(translation_unit
+  (external_declaration
+    (declaration
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarators: (init_declarator_list
+        (init_declarator
+          declarator: (declarator
+            (direct_declarator
+              name: (identifier)))
+          initializer: (initializer
+            (pp_tokens
+              (preprocessing_token
+                (pp_number
+                  constant: (integer_constant
+                    (integer_digits))))
+              (preprocessing_token)
+              (if_section
+                (if_group
+                  condition: (pp_tokens
+                    (identifier))
+                  (pp_tokens
+                    (preprocessing_token
+                      (pp_number
+                        constant: (integer_constant
+                          (integer_digits))))
+                    (preprocessing_token)
+                    (preprocessing_token
+                      (pp_number
+                        constant: (integer_constant
+                          (integer_digits))))))
+                (else_group
+                  (pp_tokens
+                    (preprocessing_token
+                      (pp_number
+                        constant: (integer_constant
+                          (integer_digits))))))
+                (endif_line)))))))))
+
+==================
 Multiplication binds within addition and assignments associate right
 ==================
 int a = b = c = d + e * f;
@@ -150,12 +202,16 @@ A double colon cannot join identifiers in a C expression
 int x = a::b;
 ---
 
+
+
 ==================
 A GNU statement expression is outside C17
 :error
 ==================
 int x = ({ 1; });
 ---
+
+
 
 ==================
 A call accepts decimal and hexadecimal arguments with extended floating suffixes
@@ -279,6 +335,44 @@ int f() { f(a + b); return F(a + b, int); }
               (preprocessing_token)
               (preprocessing_token
                 (identifier)))))))))
+
+==================
+An operator outside an unresolved sequence keeps its two operands
+==================
+int x = 0 F(if(x), int) + 2;
+---
+
+(translation_unit
+  (external_declaration
+    (declaration
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarators: (init_declarator_list
+        (init_declarator
+          declarator: (declarator
+            (direct_declarator
+              name: (identifier)))
+          initializer: (initializer
+            (additive_expression
+              left: (pp_tokens
+                (preprocessing_token
+                  (pp_number
+                    constant: (integer_constant
+                      (integer_digits))))
+                (preprocessing_token
+                  (identifier))
+                (pp_group
+                  (preprocessing_token
+                    (identifier))
+                  (pp_group
+                    (preprocessing_token
+                      (identifier)))
+                  (preprocessing_token)
+                  (preprocessing_token
+                    (identifier))))
+              right: (primary_expression
+                (integer_constant
+                  (integer_digits))))))))))
 
 ==================
 File-scope preprocessing tokens keep parentheses and brackets around their own commas

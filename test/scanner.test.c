@@ -48,7 +48,8 @@ static Input begin(const char *source) {
   return input;
 }
 
-static size_t expect_token(Input *input, Token token, const char *spelling) {
+static size_t
+expect_token(Input *input, enum Token token, const char *spelling) {
   size_t start = input->position;
   assert(tree_sitter_c_external_scanner_scan(
     input->state,
@@ -132,13 +133,13 @@ static void restored_macro_name_state_preserves_adjacency_across_splice(void) {
 static void restored_replacement_delimiters_bound_the_next_lookahead(void) {
   const struct {
     const char *source, *opener;
-    Token unpaired;
+    enum Token unpaired;
     uint32_t span;
   } cases[] = {
     {"{F(x)[i]{G(y) tail\n", "{", TOK_UNPAIRED_LBRACE, 0},
     {"[F(x)[i][G(y) tail\n", "[", TOK_UNPAIRED_LBRACKET, 2},
   };
-  const Token valid[] = {
+  const enum Token valid[] = {
     TOK_MACRO_OPEN,
     TOK_IDENTIFIER,
     TOK_P_LPAREN,
@@ -198,7 +199,7 @@ static void one_probe_covers_every_delimiter_in_a_long_replacement(void) {
   restore(&input);
   payload = input.state;
   Pairing *pairs = &payload->state.pairing;
-  const Token group[] =
+  const enum Token group[] =
     {TOK_P_LPAREN, TOK_P_LBRACKET, TOK_P_RBRACKET, TOK_P_RPAREN};
   for (size_t i = 0; i < items; ++i) {
     for (size_t j = 0; j < COUNT(group); ++j) {
@@ -363,6 +364,36 @@ static void identifier_list_lookahead_keeps_the_open_paren_range(void) {
   tree_sitter_c_external_scanner_destroy(input.state);
 }
 
+static void identifier_lists_restart_only_at_branches_with_content(void) {
+  const struct {
+    const char *source;
+    enum Token token;
+  } cases[] = {
+    {"(a\n#if X\nb\n#else\nc\n#endif\nd)", TOK_IDENTIFIER_LIST_OPEN},
+    {"(a,\n#if X\n,b\n#else\n,c\n#endif\n)", TOK_IDENTIFIER_LIST_OPEN},
+    {"(T\n#if X\n#pragma p\n#endif\nx)", TOK_P_LPAREN},
+    {"(a,\n#if X\nT x\n#else\nb\n#endif\n)", TOK_P_LPAREN}
+  };
+  for (size_t i = 0; i < COUNT(cases); ++i) {
+    Input input = begin(cases[i].source);
+    expect_token(&input, cases[i].token, "(");
+    tree_sitter_c_external_scanner_destroy(input.state);
+  }
+}
+
+static void section_probe_keeps_the_start_of_the_interrupted_value(void) {
+  Input input = begin("a + b\n#if A\n+ c\n#endif\n;");
+  memset(input.valid, 0, sizeof(input.valid));
+  input.valid[TOK_BEFORE_SECTION] = true;
+  input.valid[TOK_IDENTIFIER] = true;
+  input.valid[TOK_LAYOUT] = true;
+  size_t read = expect_token(&input, TOK_BEFORE_SECTION, "");
+  assert(read > strlen("a + b\n#if A\n"));
+  restore(&input);
+  expect_token(&input, TOK_IDENTIFIER, "a");
+  tree_sitter_c_external_scanner_destroy(input.state);
+}
+
 static void a_dollar_and_splice_stay_inside_an_identifier(void) {
   Input input = begin("p$\\\nq+z");
   expect_token(&input, TOK_IDENTIFIER, "p$\\\nq");
@@ -420,7 +451,7 @@ static void restored_pp_group_keeps_nested_delimiters_and_raw_numbers(void) {
 static void call_lookahead_certifies_the_calls_before_another_form(void) {
   const struct {
     const char *source;
-    Token start;
+    enum Token start;
     uint32_t certain;
   } cases[] = {
     {"p->x)", TOK_CALL_START, 0},
@@ -480,6 +511,8 @@ int main(void) {
   a_dollar_and_splice_stay_inside_an_identifier();
   restored_pp_group_keeps_nested_delimiters_and_raw_numbers();
   identifier_list_lookahead_keeps_the_open_paren_range();
+  identifier_lists_restart_only_at_branches_with_content();
+  section_probe_keeps_the_start_of_the_interrupted_value();
   transparent_lookahead_preserves_a_long_comment_after_the_hash();
   transparent_marker_and_nesting_survive_scanner_restoration();
   restored_atomic_context_distinguishes_the_pragma_parentheses();

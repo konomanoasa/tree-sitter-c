@@ -41,7 +41,6 @@
 (character_constant
   [
     (encoding_prefix)
-    "'"
     (character_content)
     (line_splice)
   ] @character)
@@ -63,19 +62,51 @@
     (escape_digits)
   ] @string.escape)
 
+(character_constant
+  "'" @punctuation.delimiter)
+
 (string_literal
   "\"" @punctuation.delimiter)
 
-(header_name) @string
+(header_name
+  _ @string)
+
+[
+  (identifier
+    [
+      (escape_prefix)
+      (escape_digits)
+    ] @string.escape)
+  (macro_parameter_reference
+    [
+      (escape_prefix)
+      (escape_digits)
+    ] @string.escape)
+]
 
 (defined_expression
   "defined" @keyword.operator
-  name: (identifier) @constant.macro)
+  name: [
+    (identifier
+      !part) @constant.macro
+    (identifier
+      (identifier_text) @constant.macro)
+  ])
 
 (stdc_pragma
   "STDC" @keyword.directive
-  name: (identifier) @keyword.directive
-  setting: (identifier) @constant)
+  name: [
+    (identifier
+      !part) @keyword.directive
+    (identifier
+      (identifier_text) @keyword.directive)
+  ]
+  setting: [
+    (identifier
+      !part) @constant
+    (identifier
+      (identifier_text) @constant)
+  ])
 
 [
   "("
@@ -166,7 +197,45 @@
 ] @keyword.operator
 
 (_
-  operator: _ @operator)
+  operator: [
+    "+"
+    "-"
+    "*"
+    "/"
+    "%"
+    "++"
+    "--"
+    "!"
+    "~"
+    "<<"
+    ">>"
+    "<"
+    ">"
+    "<="
+    ">="
+    "=="
+    "!="
+    "&"
+    "^"
+    "|"
+    "&&"
+    "||"
+    "="
+    "+="
+    "-="
+    "*="
+    "/="
+    "%="
+    "<<="
+    ">>="
+    "&="
+    "^="
+    "|="
+    "."
+    "->"
+    ","
+    "#"
+  ] @operator)
 
 (pointer
   "*" @operator)
@@ -190,49 +259,129 @@
 
 [
   (primary_expression
-    (identifier) @variable)
+    [
+      (identifier
+        !part) @variable
+      (identifier
+        (identifier_text) @variable)
+    ])
   (direct_declarator
-    name: (identifier) @variable)
+    name: [
+      (identifier
+        !part) @variable
+      (identifier
+        (identifier_text) @variable)
+    ])
 ]
 
 (typedef_name
-  (identifier) @type)
+  [
+    (identifier
+      !part) @type
+    (identifier
+      (identifier_text) @type)
+  ])
 
 (_
-  tag: (identifier) @type)
+  tag: [
+    (identifier
+      !part) @type
+    (identifier
+      (identifier_text) @type)
+  ])
+
+(_
+  tag: [
+    (identifier
+      !part) @type.definition
+    (identifier
+      (identifier_text) @type.definition)
+  ]
+  [
+    (struct_declaration_list)
+    (enumerator_list)
+  ])
 
 (enumerator
-  name: (identifier) @constant)
+  name: [
+    (identifier
+      !part) @constant
+    (identifier
+      (identifier_text) @constant)
+  ])
 
 (_
-  label: (identifier) @label)
+  label: [
+    (identifier
+      !part) @label
+    (identifier
+      (identifier_text) @label)
+  ])
 
 (_
-  member: (identifier) @variable.member)
+  member: [
+    (identifier
+      !part) @variable.member
+    (identifier
+      (identifier_text) @variable.member)
+  ])
 
 (designator
-  (identifier) @variable.member)
+  [
+    (identifier
+      !part) @variable.member
+    (identifier
+      (identifier_text) @variable.member)
+  ])
 
 (direct_declarator
-  type_definition: (identifier) @type.definition)
+  type_definition: [
+    (identifier
+      !part) @type.definition
+    (identifier
+      (identifier_text) @type.definition)
+  ])
 
 [
   (direct_declarator
-    parameter: (identifier) @variable.parameter)
+    parameter: [
+      (identifier
+        !part) @variable.parameter
+      (identifier
+        (identifier_text) @variable.parameter)
+    ])
   (parameter_identifiers
-    parameter: (identifier) @variable.parameter)
+    parameter: [
+      (identifier
+        !part) @variable.parameter
+      (identifier
+        (identifier_text) @variable.parameter)
+    ])
 ]
 
 (direct_declarator
-  function: (identifier) @function)
+  function: [
+    (identifier
+      !part) @function
+    (identifier
+      (identifier_text) @function)
+  ])
 
 (postfix_expression
   base: (primary_expression
-    (identifier) @function.call)
+    [
+      (identifier
+        !part) @function.call
+      (identifier
+        (identifier_text) @function.call)
+    ])
   "(")
 
-(identifier
-  (macro_parameter_reference)) @variable.parameter
+(macro_parameter_reference
+  !part) @variable.parameter
+
+(macro_parameter_reference
+  (identifier_text) @variable.parameter)
 
 [
   (control_line
@@ -280,14 +429,34 @@
 "include" @keyword.import
 
 (control_line
-  name: (identifier) @constant.macro)
+  name: [
+    (identifier
+      !part) @constant.macro
+    (identifier
+      (identifier_text) @constant.macro)
+  ])
 
 (if_group
-  condition: (identifier) @constant.macro)
+  condition: [
+    (identifier
+      !part) @constant.macro
+    (identifier
+      (identifier_text) @constant.macro)
+  ])
 
 (control_line
-  name: (identifier) @function.macro
+  name: [
+    (identifier
+      !part) @function.macro
+    (identifier
+      (identifier_text) @function.macro)
+  ]
   parameters: (macro_parameters))
 
 (macro_parameters
-  (identifier) @variable.parameter)
+  [
+    (identifier
+      !part) @variable.parameter
+    (identifier
+      (identifier_text) @variable.parameter)
+  ])

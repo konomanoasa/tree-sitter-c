@@ -8,11 +8,8 @@ export function createParser() {
 }
 
 function point(source, index) {
-  const prefix = source.slice(0, index);
-  return {
-    row: prefix.split("\n").length - 1,
-    column: index - prefix.lastIndexOf("\n") - 1,
-  };
+  const lines = source.slice(0, index).split("\n");
+  return { row: lines.length - 1, column: lines.at(-1).length };
 }
 
 export function editTree(tree, source, startIndex, deleteCount, insert) {

@@ -1,4 +1,86 @@
 ==================
+A conditional label stays separate from the following return
+==================
+void f(){
+#if A
+L:
+#endif
+return;
+}
+
+---
+
+(translation_unit
+  (external_declaration
+    (function_definition
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarator: (declarator
+        (direct_declarator
+          (direct_declarator
+            function: (identifier))))
+      body: (compound_statement
+        (if_section
+          (if_group
+            condition: (pp_tokens
+              (identifier))
+            (pp_tokens
+              (preprocessing_token
+                (identifier))
+              (preprocessing_token)))
+          (endif_line))
+        (jump_statement)))))
+
+==================
+Conditional if fragments do not claim the following return or else
+==================
+void f(){
+#if A
+if(x)
+#else
+if(y)
+#endif
+return;
+else ;
+}
+
+---
+
+(translation_unit
+  (external_declaration
+    (function_definition
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarator: (declarator
+        (direct_declarator
+          (direct_declarator
+            function: (identifier))))
+      body: (compound_statement
+        (if_section
+          (if_group
+            condition: (pp_tokens
+              (identifier))
+            (pp_tokens
+              (preprocessing_token
+                (identifier))
+              (pp_group
+                (preprocessing_token
+                  (identifier)))))
+          (else_group
+            (pp_tokens
+              (preprocessing_token
+                (identifier))
+              (pp_group
+                (preprocessing_token
+                  (identifier)))))
+          (endif_line))
+        (jump_statement)
+        (pp_tokens
+          (preprocessing_token
+            (identifier)))
+        (expression_statement)))))
+
+==================
 An else belongs to the nearest unmatched if
 ==================
 int f(){if(a) if(b) return 1; else return 2;}

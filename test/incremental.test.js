@@ -23,7 +23,67 @@ const nestedBranches = "#if BODY\n#if META\n#pragma n\n#endif\n".repeat(
   branchCount,
 );
 
+const questionMarkCount = 514;
 const histories = [
+  {
+    name: "separators and operators restore C expressions around unresolved tokens",
+    source: "int a[] = { L(I), M(I), 2 }; int n = 0 + 1;",
+    edits: [
+      { remove: ", M", insert: " M", hasError: false },
+      { remove: " + ", insert: " PLUS ", hasError: false },
+      { remove: " M", insert: "\n#undef L\nM", hasError: false },
+      { remove: " PLUS ", insert: " ", hasError: true },
+      { remove: "\n#undef L\n", insert: ", ", hasError: true },
+      { remove: "0 1", insert: "0 + 1", hasError: false },
+    ],
+  },
+  {
+    name: "changing detached labels to if fragments leaves the next statement independent",
+    source: "void f(){\n#if A\nL:\n#endif\nreturn;\n}",
+    edits: [
+      { remove: "#endif", insert: "#else\nM:\n#endif", hasError: false },
+      { remove: "L:", insert: "if(x)", hasError: false },
+      { remove: "M:", insert: "if(y)", hasError: false },
+      { remove: "return;", insert: "return; else ;", hasError: false },
+      { remove: "if(x)", insert: "L:", hasError: false },
+      { remove: " else ;", insert: "", hasError: false },
+    ],
+  },
+  {
+    name: "replacing a terminator with detached braces keeps the header fragments separate",
+    source: "#if A\nint f(void)\n#else\nlong g(void)\n#endif\n;",
+    edits: [
+      { remove: ";", insert: "{return 0;}", hasError: false },
+      { remove: "#else\nlong g(void)\n", insert: "", hasError: false },
+      {
+        remove: "#endif",
+        insert: "#else\nint h(void)\n#endif",
+        hasError: false,
+      },
+      { remove: "{return 0;}", insert: ";", hasError: false },
+    ],
+  },
+  {
+    name: "inserting a conditional into an expression and removing its tokens restores the surrounding operators",
+    source: "int x = a + b + c; int after;",
+    edits: [
+      { remove: "+ b", insert: "\n#if A\n+ b\n#endif\n", hasError: false },
+      { remove: "+ b", insert: "#pragma note", hasError: false },
+      { remove: "#pragma note", insert: "+ b", hasError: false },
+      { remove: "\n#if A\n+ b\n#endif\n", insert: "+ b", hasError: false },
+    ],
+  },
+  {
+    name: "changes to operator precedence preserve a split initializer",
+    source: "int x=1+\n#if A\n2*3\n#else\n4\n#endif\n;",
+    edits: [
+      { remove: "2*3", insert: "2+3", hasError: false },
+      { remove: "2+3", insert: "(2+3)", hasError: false },
+      { remove: "1+", insert: "1*", hasError: false },
+      { remove: "(2+3)", insert: "2*3", hasError: false },
+      { remove: "1*", insert: "1+", hasError: false },
+    ],
+  },
   {
     name: "changing a numeric escape and a block closer restores the same boundaries",
     source: "int a = '\\1234'; /* x */\n",
@@ -331,7 +391,7 @@ const histories = [
     ],
   },
   {
-    name: "editing a conditional type changes the role of the following parameter identifier",
+    name: "editing conditional types leaves the following parameter independent",
     source: "int f(\n#if A\nconst\n#else\nvolatile\n#endif\nT);",
     edits: [
       { remove: "volatile", insert: "int", hasError: false },
@@ -460,7 +520,7 @@ const histories = [
       { remove: "p+2L", insert: "ULL", hasError: false },
       { remove: "ULL", insert: "uLx", hasError: true },
       { remove: "uLx", insert: "uL", hasError: false },
-      { remove: "2e-3F", insert: "2e-3 F", hasError: true },
+      { remove: "2e-3F", insert: "2e-3 F", hasError: false },
       { remove: "2e-3 F", insert: "2e\\\n-3F", hasError: false },
       { remove: "2e\\\n-3F", insert: "2-3", hasError: false },
     ],
@@ -560,7 +620,7 @@ const histories = [
   },
   {
     name: "edits at the end of a long question mark run switch a trigraph between text and an escape",
-    source: `int x = "${"?".repeat(514)}/n";`,
+    source: `int x = "${"?".repeat(questionMarkCount)}/n";`,
     edits: [
       { remove: "/n", insert: "=n", hasError: false },
       { remove: "???=n", insert: "??/t", hasError: false },
@@ -667,13 +727,13 @@ const histories = [
     ],
   },
   {
-    name: "editing a projected separator breaks and repairs all conditional paths",
+    name: "adding and removing separators at branch boundaries keeps the list intact",
     source: "int a[] = {1\n#if A\n2\n#else\n,3\n#endif\n};",
     edits: [
-      { remove: ",3", insert: "3", hasError: true },
+      { remove: ",3", insert: "3", hasError: false },
       { remove: "1\n", insert: "1,\n", hasError: false },
       { remove: "2\n", insert: ",2\n", hasError: false },
-      { remove: "3\n", insert: ",3\n", hasError: true },
+      { remove: "3\n", insert: ",3\n", hasError: false },
       { remove: "1,\n", insert: "1\n", hasError: false },
     ],
   },
@@ -706,7 +766,7 @@ const histories = [
     ],
   },
   {
-    name: "adding and removing a star moves a conditional qualifier into the pointer",
+    name: "adding and removing a star preserves the section in a split declaration",
     source: "int\n#if V\nconst\n#endif\na;",
     edits: [
       { remove: "int\n", insert: "int *\n", hasError: false },
@@ -804,7 +864,7 @@ const histories = [
     source: 'int n = (T){\n#if A\n#include "values.h"\n#endif\n}; int after;',
     edits: [
       { remove: '#include "values.h"', insert: "1,", hasError: false },
-      { remove: "1,", insert: ",", hasError: true },
+      { remove: "1,", insert: ",", hasError: false },
       { remove: ",", insert: "/* empty */", hasError: false },
       {
         remove: "#if A\n/* empty */\n#endif",

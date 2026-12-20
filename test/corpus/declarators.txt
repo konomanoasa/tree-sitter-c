@@ -60,7 +60,7 @@ int f();
 0:7 - 0:8         ";"
 
 ==================
-Successive conditional types share one parameter and preserve both readings
+Conditional parameter lists leave the following type name independent
 ==================
 int f(
 #if A
@@ -88,27 +88,34 @@ x);
                 function: (identifier))
               parameters: (parameter_type_list
                 (parameter_list
+                  (if_section
+                    (if_group
+                      condition: (pp_tokens
+                        (identifier))
+                      (parameter_list
+                        (parameter_declaration
+                          specifiers: (declaration_specifiers
+                            (type_specifier)))))
+                    (else_group)
+                    (endif_line))
+                  (if_section
+                    (if_group
+                      condition: (pp_tokens
+                        (identifier)))
+                    (else_group
+                      (parameter_list
+                        (parameter_declaration
+                          specifiers: (declaration_specifiers
+                            (type_specifier)))))
+                    (endif_line))
                   (parameter_declaration
                     specifiers: (declaration_specifiers
-                      (if_section
-                        (if_group
-                          condition: (pp_tokens
-                            (identifier))
-                          (type_specifier))
-                        (else_group)
-                        (endif_line))
-                      (if_section
-                        (if_group
-                          condition: (pp_tokens
-                            (identifier)))
-                        (else_group
-                          (type_specifier))
-                        (endif_line)))
-                    (parameter_name_or_typedef
-                      (identifier))))))))))))
+                      (type_specifier
+                        (typedef_name
+                          (identifier))))))))))))))
 
 ==================
-A conditional typedef changes the outer name while its prototype keeps a named parameter
+A conditional typedef leaves the following pointer and parameter names unchanged
 ==================
 #if ALIAS
 typedef
@@ -118,15 +125,17 @@ int (*P)(int arg);
 ---
 
 (translation_unit
+  (if_section
+    (if_group
+      condition: (pp_tokens
+        (identifier))
+      (pp_tokens
+        (preprocessing_token
+          (identifier))))
+    (endif_line))
   (external_declaration
     (declaration
       specifiers: (declaration_specifiers
-        (if_section
-          (if_group
-            condition: (pp_tokens
-              (identifier))
-            (storage_class_specifier))
-          (endif_line))
         (type_specifier))
       declarators: (init_declarator_list
         (init_declarator
@@ -136,7 +145,7 @@ int (*P)(int arg);
                 (declarator
                   (pointer)
                   (direct_declarator
-                    name_or_type_definition: (identifier))))
+                    name: (identifier))))
               parameters: (parameter_type_list
                 (parameter_list
                   (parameter_declaration
@@ -152,6 +161,8 @@ A C17 variadic prototype requires a fixed parameter before the ellipsis
 ==================
 int log_values(...);
 ---
+
+
 
 ==================
 Atomic qualifier and atomic type specifier have distinct owners

@@ -103,12 +103,17 @@ typedef struct {
   uint32_t pragmas;
 } Context;
 
+enum { NO_GAP, AFTER_DIRECTIVE, SEPARATED_ATOM };
+
 // Bytewise state comparison requires padding-free structs.
 typedef struct {
-  uint16_t mode, group;
+  uint16_t mode;
+  uint8_t group, directive_gap;
   Literal literal;
   char continuation;
+  bool checked_section;
   NumberCursor number;
+  uint16_t section_free;
   Context context, outer;
   uint32_t pp_depth, certain_calls;
   uint32_t transparent_depth, pending_openers;
@@ -141,7 +146,8 @@ typedef struct {
   char pending_character;
   NumberCursor *number;
   char *continuation;
-  bool preprocessing;
+  bool preprocessing, fragment;
+  char name_prefix;
   int32_t after;
 } Reader;
 
@@ -177,6 +183,10 @@ static int32_t source_character(Reader *r, bool mark_question) {
     c = raw(r);
     if (c == END) return END;
     advance(r);
+    if (c >= 0xd800 && c <= 0xdbff && raw(r) >= 0xdc00 && raw(r) <= 0xdfff) {
+      c = 0x10000 + ((c - 0xd800) << 10) + raw(r) - 0xdc00;
+      advance(r);
+    }
   }
   if (c == '\r') {
     if (raw(r) == '\n') advance(r);
@@ -416,7 +426,7 @@ static NumberState number_step(Number *number, int32_t c) {
   }
 }
 
-static Token number_token(NumberState state) {
+static enum Token number_token(NumberState state) {
   return state <= INTEGER_SUFFIX_END ? TOK_INTEGER_DIGITS
     : state <= FLOAT_SUFFIX          ? TOK_SIGNIFICAND_DIGITS
                                      : TOKEN_COUNT;
@@ -450,7 +460,7 @@ static int32_t word_character(Reader *r, int32_t c) {
   return character;
 }
 
-static Token lookup(const Spelling *table, size_t size, const char *word) {
+static enum Token lookup(const Spelling *table, size_t size, const char *word) {
   for (size_t i = 0; i < size; ++i) {
     if (strcmp(table[i].text, word) == 0) return table[i].token;
   }
@@ -467,7 +477,7 @@ static void escape_digits(Reader *r, char kind) {
   } while (kind == '0' ? c >= '0' && c <= '7' : hex_digit(c));
 }
 
-static Token escape_sequence(Reader *r) {
+static enum Token escape_sequence(Reader *r) {
   mark(r);
   int32_t c = read_logical(r, true);
   if (c == END || c == '\n') return TOKEN_COUNT;
@@ -488,7 +498,7 @@ static Token escape_sequence(Reader *r) {
   return TOK_ESCAPE_PREFIX;
 }
 
-static Token escape_argument(Reader *r) {
+static enum Token escape_argument(Reader *r) {
   if (raw(r) == '\\' || raw(r) == '?') {
     if (source_character(r, false) != '\\' || !consume_splice_newline(r, false))
       return TOKEN_COUNT;
@@ -502,12 +512,12 @@ static Token escape_argument(Reader *r) {
   return TOK_ESCAPE_DIGITS;
 }
 
-static char opening_quote(Token token) {
+static char opening_quote(enum Token token) {
   if (token == TOK_STRING_OPEN) return '"';
   return token == TOK_CHARACTER_OPEN ? '\'' : 0;
 }
 
-static Token literal_piece(Reader *r, Literal *literal) {
+static enum Token literal_piece(Reader *r, Literal *literal) {
   uint8_t questions = literal->plain_questions;
   literal->plain_questions = 0;
   if (questions && raw(r) == '?') {
@@ -546,7 +556,7 @@ static Token literal_piece(Reader *r, Literal *literal) {
   return TOK_LITERAL_TEXT;
 }
 
-static Token block_comment(Reader *r, bool split) {
+static enum Token block_comment(Reader *r, bool split) {
   bool star = false, body = false, first = true;
   for (;;) {
     if (split && !r->pending_character && raw(r) == '*') {
@@ -618,7 +628,7 @@ static void append_character(Word *word, uint32_t c) {
 
 static bool literal_start(Reader *r, Mode mode, int32_t quote);
 
-static Token word_token(Reader *r, Mode mode, int32_t c, bool mark_word) {
+static enum Token word_token(Reader *r, Mode mode, int32_t c, bool mark_word) {
   char word[sizeof("CX_LIMITED_RANGE") + 1];
   size_t length = 0;
   int32_t next;
@@ -627,11 +637,13 @@ static Token word_token(Reader *r, Mode mode, int32_t c, bool mark_word) {
     if (r->word) append_character(r->word, c);
     if (length < sizeof(word) - 1)
       word[length++] = c > 0 && c < 128 ? (char)c : '?';
-    if (mark_word) mark(r);
+    if (mark_word && !r->name_prefix) mark(r);
     next = logical(r);
     c = word_character(r, next);
     if (next != '$' && !decimal_digit(c) && !identifier_nondigit(c, false))
       break;
+    if (next == '\\' && r->continuation && !r->name_prefix)
+      r->name_prefix = 't';
   }
   word[length] = '\0';
   if (
@@ -667,7 +679,7 @@ static Token word_token(Reader *r, Mode mode, int32_t c, bool mark_word) {
   return TOK_IDENTIFIER;
 }
 
-static Token directive_hash(Reader *r, int32_t c) {
+static enum Token directive_hash(Reader *r, int32_t c) {
   c = after_directive_space(r, c);
   if (c != 'i' && c != 'e') return TOK_P_HASH;
   switch (word_token(r, DIRECTIVE_NAME, c, false)) {
@@ -692,12 +704,12 @@ static bool pp_number_continues(Reader *r, int32_t last, int32_t c) {
     identifier_nondigit(word_character(r, c), false);
 }
 
-static Token number(Reader *r, Mode mode, int32_t first, int32_t last) {
+static enum Token number(Reader *r, Mode mode, int32_t first, int32_t last) {
   Number n = {first == '.' ? DECIMAL_POINT : first == '0' ? ZERO : DECIMAL, 0};
   bool pp = r->preprocessing || structured_numbers(mode);
   bool split = r->number && (!in_directive(mode) || pp);
   bool line_digits = mode == LINE_ARGUMENT && first != '.';
-  Token next = split && first == '.' ? TOK_FRACTION_DIGITS : 0;
+  enum Token next = split && first == '.' ? TOK_FRACTION_DIGITS : 0;
   bool has_tail = next != 0;
   for (;;) {
     if (!next) mark(r);
@@ -730,8 +742,8 @@ static Token number(Reader *r, Mode mode, int32_t first, int32_t last) {
   }
   if (line_digits && r->after != '\\') return TOK_LINE_DIGITS;
   if (in_directive(mode) && !pp) return TOK_PP_NUMBER;
-  Token digits = number_token(n.state);
-  if (pp && digits == TOKEN_COUNT) {
+  enum Token digits = number_token(n.state);
+  if ((pp || r->fragment) && digits == TOKEN_COUNT) {
     if (!has_tail) return TOK_PP_NUMBER;
     r->number->part = TOK_RAW_NUMBER_TAIL;
     return TOK_RAW_NUMBER_HEAD;
@@ -752,13 +764,13 @@ static bool number_digit(const NumberCursor *number, int32_t c) {
   return number->hexadecimal ? hex_digit(c) : decimal_digit(c);
 }
 
-static Token floating_continuation(int32_t c) {
+static enum Token floating_continuation(int32_t c) {
   if (exponent_marker(c)) return TOK_EXPONENT_MARKER;
   return start_floating_suffix(c) != BAD_NUMBER ? TOK_FLOATING_SUFFIX : 0;
 }
 
-static Token number_piece(Reader *r, Mode mode) {
-  Token part = r->number->part, next = 0;
+static enum Token number_piece(Reader *r, Mode mode) {
+  enum Token part = r->number->part, next = 0;
   if (part == TOK_NUMBER_END) {
     mark(r);
     r->number->part = 0;
@@ -845,7 +857,7 @@ static Token number_piece(Reader *r, Mode mode) {
   return part;
 }
 
-static Token line_comment(Reader *r) {
+static enum Token line_comment(Reader *r) {
   bool body = false;
   int32_t c;
   while ((c = raw(r)) != END && c != '\n' && c != '\r') {
@@ -855,7 +867,7 @@ static Token line_comment(Reader *r) {
   return body ? TOK_COMMENT_TEXT : TOK_LINE_COMMENT_END;
 }
 
-static Token comment(Reader *r, bool block) {
+static enum Token comment(Reader *r, bool block) {
   if (r->continuation) {
     *r->continuation = block ? '*' : '/';
     mark(r);
@@ -867,23 +879,61 @@ static Token comment(Reader *r, bool block) {
   return TOK_COMMENT_START;
 }
 
-static Token continuation_piece(Reader *r) {
+static enum Token identifier_piece(Reader *r) {
+  int32_t c = source_character(r, false);
+  if (c == '\\') {
+    if (consume_splice_newline(r, false)) {
+      mark(r);
+      return TOK_LINE_SPLICE;
+    }
+    int32_t kind = logical(r);
+    if (kind != 'u' && kind != 'U') return TOK_NAME_END;
+    mark(r);
+    if (!identifier_nondigit(universal_name(r, kind), false))
+      return TOK_NAME_END;
+    *r->continuation = (char)kind;
+    return TOK_ESCAPE_PREFIX;
+  }
+  if (c != '$' && !decimal_digit(c) && !identifier_nondigit(c, false))
+    return TOK_NAME_END;
+  do {
+    mark(r);
+    c = source_character(r, false);
+  } while (c == '$' || decimal_digit(c) || identifier_nondigit(c, false));
+  return TOK_IDENTIFIER_TEXT;
+}
+
+static enum Token continuation_piece(Reader *r) {
   char kind = *r->continuation;
+  if (kind == '>' || kind == '"') {
+    int32_t c = source_character(r, false);
+    if (c == kind) {
+      *r->continuation = 0;
+      mark(r);
+      return TOK_HEADER_END;
+    }
+    do {
+      if (c == END || c == '\n') return TOKEN_COUNT;
+      mark(r);
+      c = source_character(r, false);
+    } while (c != kind);
+    return TOK_HEADER_TEXT;
+  }
   if (kind != '/' && kind != '*') return escape_argument(r);
-  Token part = kind == '/' ? line_comment(r) : block_comment(r, true);
+  enum Token part = kind == '/' ? line_comment(r) : block_comment(r, true);
   if (kind == '/' || part == TOK_BLOCK_COMMENT_END) mark(r);
   if (part != TOK_COMMENT_TEXT) *r->continuation = 0;
   return part;
 }
 
-static Token punctuation(Reader *r, Mode mode, int32_t first) {
+static enum Token punctuation(Reader *r, Mode mode, int32_t first) {
   const Spelling *candidates[COUNT(punctuators)];
   size_t count = COUNT(punctuators);
-  Token best = TOKEN_COUNT;
+  enum Token best = TOKEN_COUNT;
   int32_t c = first;
   for (size_t offset = 0; c > 0 && c < 128; ++offset) {
     size_t longer = 0;
-    Token exact = TOKEN_COUNT;
+    enum Token exact = TOKEN_COUNT;
     for (size_t i = 0; i < count; ++i) {
       const Spelling *entry = offset ? candidates[i] : &punctuators[i];
       if (entry->text[offset] != c) continue;
@@ -907,10 +957,11 @@ static Token punctuation(Reader *r, Mode mode, int32_t first) {
   return best;
 }
 
-static Token header_name(Reader *r, int32_t first) {
+static enum Token header_name(Reader *r, int32_t first) {
   bool angle = first == '<';
   int32_t closing = angle ? '>' : '"';
-  Token other = angle ? punctuation(r, INCLUDE_ARGUMENT, first) : TOKEN_COUNT;
+  enum Token other =
+    angle ? punctuation(r, INCLUDE_ARGUMENT, first) : TOKEN_COUNT;
   if (!angle) logical(r);
   if (r->after == closing && (!angle || other == TOK_P_LT))
     return angle ? other : TOK_STRING_OPEN;
@@ -921,12 +972,16 @@ static Token header_name(Reader *r, int32_t first) {
   return TOK_HEADER_NAME;
 }
 
-static Token read_token(Reader *r, Mode mode, int32_t first) {
+static enum Token read_token(Reader *r, Mode mode, int32_t first) {
   if (!r->pending_character) mark(r);
   int32_t character = first;
   if (first == '\\') {
-    character = universal_name(r, logical(r));
-    if (character != INCOMPLETE_UCN) mark(r);
+    int32_t kind = logical(r);
+    if (r->continuation && (kind == 'u' || kind == 'U')) mark(r);
+    character = universal_name(r, kind);
+    if (r->continuation && identifier_nondigit(character, true))
+      r->name_prefix = (char)kind;
+    else if (character != INCOMPLETE_UCN) mark(r);
     if (character == INVALID_UCN && mode != ERROR_TEXT)
       return TOK_INVALID_TOKEN;
     if (unicode_space(character)) return TOK_LAYOUT;
@@ -938,17 +993,17 @@ static Token read_token(Reader *r, Mode mode, int32_t first) {
   if (decimal_digit(first)) return number(r, mode, first, first);
   if ((first == '"' || first == '\'') && literal_start(r, mode, first))
     return first == '"' ? TOK_STRING_OPEN : TOK_CHARACTER_OPEN;
-  Token token = punctuation(r, mode, first);
+  enum Token token = punctuation(r, mode, first);
   if (
     token == TOKEN_COUNT &&
     first != '/' &&
-    (in_directive(mode) || r->preprocessing)
+    (in_directive(mode) || r->preprocessing || r->fragment)
   )
     return TOK_OTHER_PREPROCESSING_TOKEN;
   return token;
 }
 
-static Token scan(Reader *r, Mode *next) {
+static enum Token scan(Reader *r, Mode *next) {
   Mode mode = *next;
   int32_t first = source_character(r, true);
   if (first == END) return TOKEN_COUNT;
@@ -961,7 +1016,7 @@ static Token scan(Reader *r, Mode *next) {
     *next = LINE_START;
     return in_directive(mode) ? TOK_DIRECTIVE_END : TOK_LAYOUT;
   }
-  Token token;
+  enum Token token;
   if (blank(first)) {
     while (blank(raw(r))) advance(r);
     mark(r);
@@ -1072,10 +1127,10 @@ static void probe_mark(TSLexer *lexer) {
   p->mark = p->position;
 }
 
-static Token probe_piece(TokenProbe *p, Literal *literal) {
+static enum Token probe_piece(TokenProbe *p, Literal *literal) {
   Reader r =
     {.lexer = &p->lexer, .word = p->word, .preprocessing = p->preprocessing};
-  Token token = literal ? literal_piece(&r, literal) : scan(&r, &p->mode);
+  enum Token token = literal ? literal_piece(&r, literal) : scan(&r, &p->mode);
   probe_seek(p, p->mark);
   return p->failed ? TOKEN_COUNT : token;
 }
@@ -1086,7 +1141,7 @@ static LiteralForm probe_literal(TokenProbe *p, char quote) {
   Literal literal = {.quote = quote};
   LiteralForm form = quote == '"' ? C_LITERAL : INCOMPLETE_LITERAL;
   for (;;) {
-    Token part = probe_piece(p, &literal);
+    enum Token part = probe_piece(p, &literal);
     if (part == TOKEN_COUNT) return INCOMPLETE_LITERAL;
     if (part == TOK_LITERAL_CLOSE) return form;
     if (part == TOK_INVALID_TOKEN) form = PP_LITERAL;
@@ -1095,8 +1150,8 @@ static LiteralForm probe_literal(TokenProbe *p, char quote) {
   }
 }
 
-static Token probe_token(TokenProbe *p) {
-  Token token = probe_piece(p, NULL);
+static enum Token probe_token(TokenProbe *p) {
+  enum Token token = probe_piece(p, NULL);
   if (token == TOK_LINE_SPLICE) return TOK_LAYOUT;
   if (token == TOK_ENCODING_PREFIX) {
     do {
@@ -1113,13 +1168,13 @@ static Token probe_token(TokenProbe *p) {
   return token;
 }
 
-static const Token pragma_operand[] =
+static const enum Token pragma_operand[] =
   {TOK_P_LPAREN, TOK_STRING_OPEN, TOK_P_RPAREN};
 
-static Token read_source_token(TokenProbe *p, bool *directives) {
+static enum Token read_source_token(TokenProbe *p, bool *directives) {
   for (;;) {
     Mode before = p->mode;
-    Token token = probe_token(p);
+    enum Token token = probe_token(p);
     if (token == TOKEN_COUNT) return token;
     if (directives && (token == TOK_DIRECTIVE_HASH || token == TOK_IF_HASH))
       *directives = true;
@@ -1167,12 +1222,12 @@ static Token read_source_token(TokenProbe *p, bool *directives) {
   }
 }
 
-static Token next_source_token(TokenProbe *p) {
+static enum Token next_source_token(TokenProbe *p) {
   return read_source_token(p, NULL);
 }
 
 static void inspect_group(TokenProbe *p, Scanner *state) {
-  Token first = probe_token(p);
+  enum Token first = probe_token(p);
   if (first != TOK_IF_HASH) {
     if (first == TOK_BRANCH_HASH && state->group == AFTER_TRIVIA)
       state->group = BEFORE_BRANCH_END;
@@ -1194,7 +1249,7 @@ static void inspect_group(TokenProbe *p, Scanner *state) {
   p->depth = 1;
   uint32_t common_depth = UINT32_MAX;
   for (;;) {
-    Token token = next_source_token(p);
+    enum Token token = next_source_token(p);
     if (token == TOK_PP_ENDIF) {
       if (!p->depth) {
         state->group = BEFORE_TRANSPARENT;
@@ -1260,18 +1315,18 @@ static void rewind_probe(TokenProbe *probe) {
   probe_seek(probe, probe->mark);
 }
 
-static bool trivia_token(Token token) {
+static bool trivia_token(enum Token token) {
   return token == TOK_LAYOUT ||
     token == TOK_COMMENT_START ||
     token == TOK_LINE_SPLICE;
 }
 
-static bool end_token(Token token) {
+static bool end_token(enum Token token) {
   return token == TOKEN_COUNT || token == TOK_DIRECTIVE_END;
 }
 
-static Token next_nontrivia(TokenProbe *probe) {
-  Token token;
+static enum Token next_nontrivia(TokenProbe *probe) {
+  enum Token token;
   do {
     token = probe_token(probe);
   } while (trivia_token(token));
@@ -1281,7 +1336,7 @@ static Token next_nontrivia(TokenProbe *probe) {
 static bool complete_line(Reader *r) {
   TokenProbe probe;
   init_following_probe(&probe, r, DIRECTIVE_BODY);
-  Token token;
+  enum Token token;
   do {
     token = probe_piece(&probe, NULL);
   } while (trivia_token(token));
@@ -1411,7 +1466,7 @@ inspect_definition(TSLexer *lexer, Macro *macro, uint8_t *decisions) {
   uint8_t references[MACRO_CAPACITY];
   probe.word = &word;
   for (;;) {
-    Token t = next_nontrivia(&probe);
+    enum Token t = next_nontrivia(&probe);
     if (word.failed) break;
     if (header) {
       if (t == TOK_P_RPAREN) {
@@ -1471,15 +1526,15 @@ inspect_definition(TSLexer *lexer, Macro *macro, uint8_t *decisions) {
   finish_probe(&probe);
 }
 
-static bool delimiter(Token token) {
+static bool delimiter(enum Token token) {
   return token >= TOK_P_LBRACKET && token <= TOK_P_RBRACE;
 }
 
-static unsigned delimiter_bit(Token token) {
+static unsigned delimiter_bit(enum Token token) {
   return 1u << (token - TOK_P_LBRACKET);
 }
 
-static bool opening_delimiter(Token token) {
+static bool opening_delimiter(enum Token token) {
   return token == TOK_P_LPAREN ||
     token == TOK_P_LBRACE ||
     token == TOK_P_LBRACKET;
@@ -1487,7 +1542,7 @@ static bool opening_delimiter(Token token) {
 
 typedef struct {
   size_t parent, end;
-  Token token;
+  enum Token token;
   bool paired;
 } Delimiter;
 
@@ -1515,8 +1570,12 @@ cache_delimiters(Pairing *pairs, const Delimiter *events, size_t length) {
   pairs->max_pair_span = (paired & unpaired) ? (uint32_t)longest : 0;
 }
 
-static void
-inspect_delimiters(TSLexer *lexer, Pairing *pairs, Mode mode, Token first) {
+static void inspect_delimiters(
+  TSLexer *lexer,
+  Pairing *pairs,
+  Mode mode,
+  enum Token first
+) {
   Delimiter local[32], *events = local;
   size_t capacity = COUNT(local), length = 0, top = SIZE_MAX;
   size_t limit = pairs->remaining_delimiters;
@@ -1524,7 +1583,7 @@ inspect_delimiters(TSLexer *lexer, Pairing *pairs, Mode mode, Token first) {
   TokenProbe probe;
   init_probe(&probe, lexer, mode);
   probe.preprocessing = true;
-  Token t = first;
+  enum Token t = first;
   for (;;) {
     if (delimiter(t)) {
       if (length == capacity) {
@@ -1557,14 +1616,14 @@ inspect_delimiters(TSLexer *lexer, Pairing *pairs, Mode mode, Token first) {
   finish_probe(&probe);
 }
 
-static bool pairing_cached(const Pairing *pairs, Token token) {
+static bool pairing_cached(const Pairing *pairs, enum Token token) {
   return pairs->paired_run ||
     (pairs->remaining_delimiters &&
       (!pairs->max_pair_span || !(pairs->paired_kinds & delimiter_bit(token))));
 }
 
 static bool
-paired_delimiter(TSLexer *lexer, Pairing *pairs, Mode mode, Token token) {
+paired_delimiter(TSLexer *lexer, Pairing *pairs, Mode mode, enum Token token) {
   bool cached = pairing_cached(pairs, token);
   if (!cached && opening_delimiter(token)) {
     inspect_delimiters(lexer, pairs, mode, token);
@@ -1581,7 +1640,7 @@ paired_delimiter(TSLexer *lexer, Pairing *pairs, Mode mode, Token token) {
   return paired;
 }
 
-static bool starts_directive(Token token) {
+static bool starts_directive(enum Token token) {
   return token == TOK_IF_HASH ||
     token == TOK_BRANCH_HASH ||
     token == TOK_DIRECTIVE_HASH;
@@ -1590,12 +1649,12 @@ static bool starts_directive(Token token) {
 static bool has_following_preprocessing_token(TSLexer *lexer) {
   TokenProbe probe;
   init_probe(&probe, lexer, REPLACEMENT);
-  Token token = next_nontrivia(&probe);
+  enum Token token = next_nontrivia(&probe);
   finish_probe(&probe);
   return !end_token(token);
 }
 
-static bool primary_token(Token token) {
+static bool primary_token(enum Token token) {
   return token == TOK_IDENTIFIER ||
     token == TOK_INTEGER_DIGITS ||
     token == TOK_SIGNIFICAND_DIGITS ||
@@ -1603,21 +1662,21 @@ static bool primary_token(Token token) {
     token == TOK_CHARACTER_OPEN;
 }
 
-static bool shared_cast_operator(Token t) {
+static bool shared_cast_operator(enum Token t) {
   return t == TOK_P_MINUS ||
     t == TOK_P_PLUS ||
     t == TOK_P_AMP ||
     t == TOK_P_STAR;
 }
 
-static bool operand_prefix(Token t) {
+static bool operand_prefix(enum Token t) {
   return shared_cast_operator(t) ||
     t == TOK_P_BANG ||
     t == TOK_P_TILDE ||
     t == TOK_P_RPAREN;
 }
 
-static bool tag_word(Token token) {
+static bool tag_word(enum Token token) {
   return token == TOK_KW_STRUCT ||
     token == TOK_KW_UNION ||
     token == TOK_KW_ENUM;
@@ -1634,8 +1693,6 @@ enum {
   MEMBER_NAME = 128,
   POSTFIX_VALUE = 256,
   UNARY_VALUE = 512,
-  CUT_VALUE = 1024,
-  NO_VALUE = 2048,
   BEFORE_OPERAND = CAST_OPERAND | AFTER_CAST | UNARY_OPERAND | SIZE_OPERAND,
   AFTER_OPERAND = POSTFIX_VALUE | UNARY_VALUE
 };
@@ -1655,12 +1712,9 @@ enum {
   ASSERTION = 512,
   ALIGNMENT = 1024,
   TYPED_ALIGNMENT = 2048,
-  CUT_TYPE = 4096,
-  CUT_PARAMETER = 8192,
-  NO_PARAMETER = 16384,
   BEFORE_DECLARATOR = QUALIFIED | TYPED | TAGGED | POINTER,
   WITHOUT_NAME = BEFORE_DECLARATOR | ABSTRACT,
-  PARAMETER = WITHOUT_NAME | NAMED | CUT_TYPE | CUT_PARAMETER
+  PARAMETER = WITHOUT_NAME | NAMED
 };
 
 enum {
@@ -1679,34 +1733,19 @@ enum {
 
 typedef struct {
   enum { GROUP, BOUND, ASSOCIATIONS, INITIALIZERS, MEMBERS, ENUMERATORS } kind;
-  Token open, last, tag;
-  enum { NO_SECTION, WHOLE_SECTION, PART_SECTION } section;
+  enum Token open, last, tag;
   uint16_t values[SIDES], types, declarators, items;
   uint32_t questions, commas, index;
   bool filled, assignment, declaration, strings, callee, raw, call;
-  bool whole, owner, sections, directives;
-  bool continued, fragment;
+  bool whole_section, direct_section, contains_section, directives;
   bool typed;
 } Span;
 
 typedef struct {
-  Span before, after, loose;
-  size_t depth;
-  unsigned start, readings;
-  bool filled, read, complete;
-} Section;
-
-typedef enum { ANY_TOKENS, ONE_PATH, EVERY_BRANCH } Strictness;
-
-typedef struct {
   Span local[8], *spans;
   size_t depth, capacity;
-  Section local_sections[2], *sections;
-  size_t section_count, section_capacity;
   uint32_t parentheses, first_uncertain;
-  bool failed;
-  bool refused, partial;
-  Strictness strictness;
+  bool failed, refused, strict;
 } Readings;
 
 enum {
@@ -1730,40 +1769,42 @@ static unsigned positions(const Span *s) {
 }
 
 static bool complete_value(const Span *s) {
-  return !s->questions && (positions(s) & (AFTER_OPERAND | CUT_VALUE));
+  return !s->questions && (positions(s) & AFTER_OPERAND);
 }
 
 static unsigned span_readings(const Span *s) {
   if (s->raw) return 0;
   if (s->open == TOK_P_LBRACE && !s->filled && s->directives) return LIST;
+  // Leave the contents of a conditional section to the grammar.
+  if (s->direct_section) {
+    if (s->kind == GROUP)
+      return EXPRESSION |
+        TYPE_NAME |
+        PARAMETERS |
+        ARGUMENTS |
+        (s->whole_section ? OPERANDS : 0);
+    if (s->kind == BOUND) return ARRAY_BOUND | EXPRESSION;
+    return LIST;
+  }
   bool value = complete_value(s), single = value && !s->commas;
-  bool constant = single && !s->assignment && !s->section;
-  bool expression = value && s->section != PART_SECTION;
+  bool constant = single && !s->assignment;
   bool list = value;
   switch (s->kind) {
     case GROUP:
       if (!s->filled) return EMPTY | ARGUMENTS;
-      return (expression ? EXPRESSION : 0u) |
-        (value || (s->values[PLAIN] & NO_VALUE) ? ARGUMENTS : 0u) |
-        (s->whole ? OPERANDS : 0u) |
+      return (value ? EXPRESSION | ARGUMENTS : 0u) |
         (constant ? CONSTANT_EXPRESSION : 0u) |
         (value && s->commas == 1 && !s->assignment && s->strings ? ASSERTED
                                                                  : 0u) |
-        ((s->types & WITHOUT_NAME) &&
-              !s->commas &&
-              !s->declaration &&
-              !s->fragment
-            ? TYPE_NAME
-            : 0u) |
-        (s->types & (PARAMETER | ELLIPSIS | NO_PARAMETER) ? PARAMETERS : 0u) |
+        ((s->types & WITHOUT_NAME) && !s->commas && !s->declaration ? TYPE_NAME
+                                                                    : 0u) |
+        (s->types & (PARAMETER | ELLIPSIS) ? PARAMETERS : 0u) |
         (s->declarators & (POINTER | ABSTRACT) ? ABSTRACT_DECLARATOR : 0u) |
         (s->declarators & NAMED ? DECLARATOR : 0u);
     case BOUND:
-      return (expression && !s->declaration ? EXPRESSION : 0u) |
+      return (value && !s->declaration ? EXPRESSION : 0u) |
         (constant && !s->declaration ? CONSTANT_EXPRESSION : 0u) |
-        ((single && !s->section) ||
-              !s->filled ||
-              (s->items & (BOUND_QUALIFIERS | BOUND_STAR))
+        (single || !s->filled || (s->items & (BOUND_QUALIFIERS | BOUND_STAR))
             ? ARRAY_BOUND
             : 0u) |
         (s->items & QUALIFIED_BOUND_STAR ? NAMED_ARRAY_BOUND : 0u);
@@ -1785,7 +1826,6 @@ static unsigned span_readings(const Span *s) {
 static void start_item(Span *s, bool complete) {
   s->values[PLAIN] = 0;
   s->types = s->declarators = s->items = 0;
-  s->continued = s->fragment = false;
   if (!complete) return;
   switch (s->kind) {
     case GROUP:
@@ -1811,7 +1851,7 @@ static void start_item(Span *s, bool complete) {
   }
 }
 
-static Span open_span(const Span *outer, Token open) {
+static Span open_span(const Span *outer, enum Token open) {
   Span s = {
     .open = open,
     .last = open,
@@ -1826,8 +1866,6 @@ static Span open_span(const Span *outer, Token open) {
   else if (outer && outer->last == TOK_KW__GENERIC) s.kind = ASSOCIATIONS;
   start_item(&s, true);
   if (s.kind == GROUP) {
-    s.values[PLAIN] |= NO_VALUE;
-    s.types |= NO_PARAMETER;
     s.declarators = TYPED;
   } else if (s.kind == BOUND) s.items = ITEM;
   else if (s.kind == ASSOCIATIONS) {
@@ -1847,16 +1885,15 @@ static void operand_positions(const Span *s, uint16_t before[SIDES]) {
   before[COMPOSITE] = (s->values[COMPOSITE] & BEFORE_OPERAND) | cast;
 }
 
-static bool assignment_operator(Token t) {
+static bool assignment_operator(enum Token t) {
   return t >= TOK_P_ASSIGN && t <= TOK_P_OR_ASSIGN;
 }
 
-static void read_value(Span *s, Token t) {
+static void read_value(Span *s, enum Token t) {
   uint16_t before[SIDES], next[SIDES] = {0};
   operand_positions(s, before);
   bool operand = before[PLAIN] || before[OPERATED] || before[COMPOSITE];
   bool after = positions(s) & AFTER_OPERAND, name = t == TOK_IDENTIFIER;
-  bool cut = s->values[PLAIN] & CUT_VALUE;
   bool binary = shared_cast_operator(t);
   bool string = t == TOK_STRING_OPEN && s->last == TOK_STRING_OPEN;
   for (unsigned side = 0; side < SIDES; ++side) {
@@ -1886,12 +1923,12 @@ static void read_value(Span *s, Token t) {
       ++s->questions;
     }
   } else if (t == TOK_P_COLON) {
-    if ((after || cut) && s->questions) {
+    if (after && s->questions) {
       next[COMPOSITE] = CAST_OPERAND;
       --s->questions;
     }
   } else if (t == TOK_P_COMMA) {
-    if (after || cut) next[PLAIN] = CAST_OPERAND;
+    if (after) next[PLAIN] = CAST_OPERAND;
   } else if (assignment_operator(t)) {
     if ((s->values[PLAIN] | s->values[OPERATED]) & AFTER_OPERAND)
       next[PLAIN] = CAST_OPERAND;
@@ -1901,7 +1938,7 @@ static void read_value(Span *s, Token t) {
   memcpy(s->values, next, sizeof(next));
 }
 
-static bool declaration_word(Token t) {
+static bool declaration_word(enum Token t) {
   return t == TOK_KW_AUTO ||
     t == TOK_KW_EXTERN ||
     t == TOK_KW_INLINE ||
@@ -1912,17 +1949,16 @@ static bool declaration_word(Token t) {
     t == TOK_KW__THREAD_LOCAL;
 }
 
-static uint16_t read_declarator(uint16_t positions, Token t) {
+static uint16_t read_declarator(uint16_t positions, enum Token t) {
   bool before = positions & BEFORE_DECLARATOR;
   if (t == TOK_IDENTIFIER) return before ? NAMED : 0;
   if (t == TOK_P_STAR) return before ? POINTER : 0;
   return type_keyword[t] == TYPE_QUALIFIER_WORD ? positions & POINTER : 0;
 }
 
-static uint16_t read_type(Span *s, Token t) {
+static uint16_t read_type(Span *s, enum Token t) {
   uint16_t positions = s->types;
   uint16_t next = read_declarator(positions, t);
-  if (s->continued) next = read_declarator(positions & POINTER, t) & POINTER;
   bool untyped = positions & (SPECIFIERS | QUALIFIED);
   bool typed = positions & (TYPED | TAGGED);
   if (t == TOK_IDENTIFIER) {
@@ -1949,7 +1985,7 @@ static uint16_t read_type(Span *s, Token t) {
   return next;
 }
 
-static bool read_separator(Span *s, Token t) {
+static bool read_separator(Span *s, enum Token t) {
   bool value = complete_value(s);
   uint16_t items = s->items;
   if (s->questions) return false;
@@ -2006,7 +2042,7 @@ static bool read_separator(Span *s, Token t) {
   return false;
 }
 
-static uint16_t read_item(Span *s, Token t) {
+static uint16_t read_item(Span *s, enum Token t) {
   uint16_t items = s->items;
   switch (s->kind) {
     case INITIALIZERS:
@@ -2027,7 +2063,7 @@ static uint16_t read_item(Span *s, Token t) {
   }
 }
 
-static bool read_bound_prefix(Span *s, Token t) {
+static bool read_bound_prefix(Span *s, enum Token t) {
   if (s->kind != BOUND) return false;
   bool first = s->items & ITEM, qualified = s->items & BOUND_QUALIFIERS;
   if (type_keyword[t] == TYPE_QUALIFIER_WORD) {
@@ -2041,7 +2077,7 @@ static bool read_bound_prefix(Span *s, Token t) {
 }
 
 static uint16_t
-read_declarator_group(uint16_t positions, Token open, unsigned readings) {
+read_declarator_group(uint16_t positions, enum Token open, unsigned readings) {
   bool before = positions & BEFORE_DECLARATOR;
   uint16_t suffixed = positions & (ABSTRACT | NAMED);
   if (open == TOK_P_LPAREN) {
@@ -2055,7 +2091,8 @@ read_declarator_group(uint16_t positions, Token open, unsigned readings) {
   return readings & NAMED_ARRAY_BOUND ? suffixed & NAMED : 0;
 }
 
-static uint16_t read_item_group(const Span *s, Token open, unsigned readings) {
+static uint16_t
+read_item_group(const Span *s, enum Token open, unsigned readings) {
   uint16_t items = s->items;
   bool subscript = open == TOK_P_LBRACKET;
   if (s->kind != INITIALIZERS) return 0;
@@ -2068,7 +2105,7 @@ static uint16_t read_item_group(const Span *s, Token open, unsigned readings) {
 
 static void parse_group(Span *s, const Span *inner) {
   unsigned readings = span_readings(inner);
-  Token open = inner->open;
+  enum Token open = inner->open;
   bool round = open == TOK_P_LPAREN, type = readings & TYPE_NAME;
   bool list = readings & LIST, expression = readings & EXPRESSION;
   bool operand = readings & (TYPE_NAME | OPERANDS);
@@ -2112,17 +2149,16 @@ static void parse_group(Span *s, const Span *inner) {
       round && s->last == TOK_KW__ATOMIC && (s->types & (QUALIFIED | TYPED))
     )
       s->types = type ? TYPED : 0;
-    else if (s->continued) s->types = 0;
     else s->types = read_declarator_group(s->types, open, readings);
     s->declarators = read_declarator_group(s->declarators, open, readings);
   }
   s->items = read_item_group(s, open, readings);
   s->filled = true;
   s->strings = s->callee = false;
-  s->last = (Token)(open + 1);
+  s->last = (enum Token)(open + 1);
 }
 
-static void parse_leaf(Span *s, Token t) {
+static void parse_leaf(Span *s, enum Token t) {
   bool separator = read_separator(s, t);
   if (!separator && !read_bound_prefix(s, t)) {
     uint16_t items = read_item(s, t);
@@ -2140,65 +2176,20 @@ static void init_readings(Readings *r) {
   *r = (Readings){.depth = 1};
   r->spans = r->local;
   r->capacity = COUNT(r->local);
-  r->sections = r->local_sections;
-  r->section_capacity = COUNT(r->local_sections);
   r->spans[0] = open_span(NULL, TOK_P_LPAREN);
   r->first_uncertain = UINT32_MAX;
 }
 
 static void finish_readings(Readings *r) {
   if (r->spans != r->local) ts_free(r->spans);
-  if (r->sections != r->local_sections) ts_free(r->sections);
 }
 
 static void read_group(Readings *r, Span *outer, const Span *inner) {
-  if ((r->strictness || inner->sections) && outer->callee) {
+  if ((r->strict || inner->contains_section) && outer->callee) {
     outer->callee = span_readings(inner) & ARGUMENTS;
-    r->refused |= r->strictness && !outer->callee;
+    r->refused |= r->strict && !outer->callee;
   }
   parse_group(outer, inner);
-}
-
-enum {
-  OPEN_VALUE = 1 << 0,
-  OPEN_TYPE = 1 << 1,
-  OPEN_DECLARATOR = 1 << 2,
-  EVERY_READING = OPEN_VALUE | OPEN_TYPE | OPEN_DECLARATOR
-};
-
-static unsigned open_readings(const Span *s) {
-  if (s->kind != GROUP) return EVERY_READING;
-  bool value = complete_value(s) || (s->values[PLAIN] & CAST_OPERAND);
-  bool type = s->types & (SPECIFIERS | PARAMETER | ELLIPSIS);
-  return (value ? OPEN_VALUE : 0) |
-    (type ? OPEN_TYPE : 0) |
-    (s->declarators ? OPEN_DECLARATOR : 0);
-}
-
-static void close_readings(Span *s, unsigned open) {
-  if (!(open & OPEN_VALUE)) memset(s->values, 0, sizeof(s->values));
-  if (!(open & OPEN_TYPE)) s->types = 0;
-  if (!(open & OPEN_DECLARATOR)) s->declarators = 0;
-}
-
-static void loosen(Span *s) {
-  unsigned open = open_readings(s);
-  if (open & OPEN_VALUE) s->values[PLAIN] |= CAST_OPERAND | CUT_VALUE;
-  if (open & OPEN_TYPE) s->types |= SPECIFIERS | CUT_PARAMETER;
-}
-
-static Span loose_span(unsigned open) {
-  Span s = open_span(NULL, TOK_P_LPAREN);
-  s.commas = 1;
-  close_readings(&s, open & ~OPEN_DECLARATOR);
-  loosen(&s);
-  return s;
-}
-
-static Section *list_section(Readings *r, size_t count) {
-  if (!count || r->spans[r->depth - 1].kind != GROUP) return NULL;
-  Section *section = &r->sections[count - 1];
-  return section->depth == r->depth ? section : NULL;
 }
 
 static void close_span(Readings *r) {
@@ -2213,19 +2204,14 @@ static void close_span(Readings *r) {
     if (uncertain && inner->index && inner->index < r->first_uncertain)
       r->first_uncertain = inner->index;
     outer->typed |= inner->typed || !(readings & ARGUMENTS);
-  } else if (!r->strictness) outer->typed |= inner->typed;
-  outer->sections |= inner->sections;
+  } else if (!r->strict) outer->typed |= inner->typed;
+  outer->contains_section |= inner->contains_section;
   read_group(r, outer, inner);
-  Section *section = list_section(r, r->section_count);
-  if (section) {
-    read_group(r, &section->loose, inner);
-    loosen(&section->loose);
-  }
 }
 
 static uint32_t certified_parentheses(const Readings *r) {
   // A relaxed operand probe can accept preprocessing tokens inside a call.
-  if (r->strictness != EVERY_BRANCH) return 0;
+  if (!r->strict) return 0;
   uint32_t end = r->parentheses;
   return (r->first_uncertain < end ? r->first_uncertain : end) - 1;
 }
@@ -2236,173 +2222,40 @@ static Span *parenthesized_span(Readings *r) {
   return &r->spans[i];
 }
 
-static void merge_spans(Span *s, const Span *other) {
-  for (unsigned side = 0; side < SIDES; ++side)
-    s->values[side] |= other->values[side];
-  s->types |= other->types;
-  s->declarators |= other->declarators;
-  s->items |= other->items;
-  if (other->section > s->section) s->section = other->section;
-  if (other->commas > s->commas) s->commas = other->commas;
-  if (other->questions > s->questions) s->questions = other->questions;
-  s->filled |= other->filled;
-  s->assignment |= other->assignment;
-  s->declaration |= other->declaration;
-  s->strings &= other->strings;
-  s->raw |= other->raw;
-  s->typed |= other->typed;
-  s->owner |= other->owner;
-  s->fragment |= other->fragment;
-  s->sections |= other->sections;
-}
-
-static bool starts_item(const Span *s) {
-  return s->last == s->open ||
-    s->last == TOK_P_COMMA ||
-    s->last == TOK_P_QUESTION;
-}
-
-static void cut_item(Span *s, uint16_t declarator, uint16_t cut) {
-  uint16_t value = s->values[PLAIN] & (CAST_OPERAND | NO_VALUE);
-  uint16_t types = s->types & ~(declarator | NAMED);
-  if (complete_value(s)) value |= CUT_VALUE;
-  if (s->types & declarator) types |= cut;
-  if (s->types & NAMED) types |= CUT_PARAMETER;
-  memset(s->values, 0, sizeof(s->values));
-  s->values[PLAIN] = value;
-  s->types = types;
-}
-
-static void start_branch(Section *section, Span *s) {
-  *s = section->before;
-  if (!starts_item(s)) s->last = TOKEN_COUNT;
-  s->callee = false;
-  if (s->kind != GROUP) return;
-  cut_item(s, ABSTRACT | CUT_TYPE, CUT_PARAMETER);
-  s->declarators &= POINTER;
-  s->questions = 0;
-  s->fragment = false;
-  s->continued = !(s->types & SPECIFIERS);
-  section->loose = loose_span(section->start);
-}
-
-static void end_branch(Section *section, Span *s) {
-  if (s->kind == GROUP) {
-    if (!(open_readings(s) & OPEN_VALUE)) s->section = PART_SECTION;
-    if (s->fragment) cut_item(s, WITHOUT_NAME, CUT_PARAMETER);
-    else cut_item(s, s->continued ? ABSTRACT : ABSTRACT | POINTER, CUT_TYPE);
-    cut_item(&section->loose, ABSTRACT | POINTER, CUT_PARAMETER);
-    s->fragment |= s->commas != section->before.commas ||
-      !(s->types & (SPECIFIERS | BEFORE_DECLARATOR));
-  }
-  if (section->read) merge_spans(&section->after, s);
-  else section->after = *s;
-  section->read = true;
-}
-
-static bool section_token(Token t) {
+static bool section_token(enum Token t) {
   return t == TOK_IF_HASH ||
     t == TOK_PP_ELIF ||
     t == TOK_PP_ELSE ||
     t == TOK_PP_ENDIF;
 }
 
-static void parse_section(Readings *r, Token t) {
-  Span *s = &r->spans[r->depth - 1];
-  if (t == TOK_IF_HASH) {
-    if (r->section_count == r->section_capacity) {
-      Section *sections = grow_buffer(
-        r->sections,
-        r->local_sections,
-        &r->section_capacity,
-        sizeof(*sections)
-      );
-      if (!sections) {
-        r->failed = true;
-        return;
-      }
-      r->sections = sections;
+// For the enclosing syntax, only the presence of C tokens matters.
+static enum Token enclosing_token(TokenProbe *p, bool *directives) {
+  for (;;) {
+    enum Token token = read_source_token(p, directives);
+    if (token != TOK_IF_HASH) return token;
+    bool content = false;
+    while (p->depth) {
+      token = next_source_token(p);
+      if (end_token(token)) return token;
+      if (!section_token(token)) content = true;
     }
-    const Section *outer = list_section(r, r->section_count);
-    unsigned start = open_readings(s);
-    if (outer) start |= open_readings(&outer->loose);
-    Section *section = &r->sections[r->section_count++];
-    *section = (Section){
-      .before = *s,
-      .depth = r->depth,
-      .start = start,
-      .readings = EVERY_READING
-    };
-    start_branch(section, s);
-    return;
+    if (content) return TOK_IF_HASH;
   }
-  Section *section = &r->sections[r->section_count - 1];
-  if (section->depth != r->depth) {
-    r->failed = true;
-    return;
-  }
-  Section *outer = list_section(r, r->section_count - 1);
-  unsigned open = open_readings(s), loose = open_readings(&section->loose);
-  if (r->strictness != EVERY_BRANCH) open |= loose;
-  else if (loose & ~open) r->refused = r->partial = true;
-  section->readings &= open;
-  end_branch(section, s);
-  if (outer) merge_spans(&outer->loose, &section->loose);
-  if (t != TOK_PP_ENDIF) {
-    section->complete |= t == TOK_PP_ELSE;
-    start_branch(section, s);
-    return;
-  }
-  const Span *before = &section->before;
-  --r->section_count;
-  if (!section->filled) {
-    *s = *before;
-    return;
-  }
-  if (!section->complete) {
-    start_branch(section, s);
-    end_branch(section, s);
-  }
-  *s = section->after;
-  s->last = TOKEN_COUNT;
-  s->callee = false;
-  close_readings(s, section->readings);
-  if (s->fragment) {
-    uint16_t cut = starts_item(before) ? CUT_TYPE : CUT_PARAMETER;
-    cut_item(s, WITHOUT_NAME | CUT_TYPE, cut);
-  }
-  s->fragment |= before->fragment;
-  s->questions = before->questions;
-  s->continued = before->continued;
-  s->sections = true;
-  s->whole = !before->filled;
-  if (s->kind != BOUND || !(s->items & (BOUND_QUALIFIERS | BOUND_STATIC))) {
-    bool consequence = before->last == TOK_P_QUESTION;
-    s->owner |= !consequence;
-    if (before->filled && !consequence) s->section = PART_SECTION;
-    else if (!s->section) s->section = WHOLE_SECTION;
-  }
-  if (r->section_count) r->sections[r->section_count - 1].filled = true;
-  if (outer) close_readings(&outer->loose, section->readings);
 }
 
-static void parse_token(Readings *r, Token t) {
+static void parse_token(Readings *r, enum Token t) {
   if (r->failed) return;
-  if (section_token(t)) {
-    parse_section(r, t);
+  Span *s = &r->spans[r->depth - 1];
+  bool opening = opening_delimiter(t);
+  if (t == TOK_IF_HASH) {
+    s->whole_section = !s->filled;
+    s->direct_section = s->contains_section = s->filled = true;
+    s->last = t;
+    s->callee = false;
     return;
   }
-  Span *s = &r->spans[r->depth - 1];
-  Section *section = list_section(r, r->section_count);
-  bool opening = opening_delimiter(t);
-  if (r->section_count) r->sections[r->section_count - 1].filled = true;
-  if (opening || !delimiter(t)) {
-    s->whole = false;
-    if (s->section == WHOLE_SECTION)
-      s->section = t == TOK_P_COMMA || (t == TOK_P_COLON && s->questions)
-        ? NO_SECTION
-        : PART_SECTION;
-  }
+  if (opening || !delimiter(t)) s->whole_section = false;
   if (opening) {
     if (r->depth == r->capacity) {
       Span *spans =
@@ -2414,8 +2267,7 @@ static void parse_token(Readings *r, Token t) {
       r->spans = spans;
       s = &spans[r->depth - 1];
     }
-    Span inner =
-      open_span(section && !open_readings(s) ? &section->loose : s, t);
+    Span inner = open_span(s, t);
     if (t == TOK_P_LPAREN) inner.index = r->parentheses++;
     r->spans[r->depth++] = inner;
   } else if (delimiter(t)) {
@@ -2425,19 +2277,11 @@ static void parse_token(Readings *r, Token t) {
       if (t != TOK_P_RPAREN) return;
       r->depth = (size_t)(s - r->spans) + 1;
     }
-    if (r->section_count && r->sections[r->section_count - 1].depth >= r->depth)
-      r->failed = true;
-    else if (r->depth > 1) close_span(r);
-  } else {
-    parse_leaf(s, t);
-    if (section) {
-      parse_leaf(&section->loose, t);
-      loosen(&section->loose);
-    }
-  }
+    if (r->depth > 1) close_span(r);
+  } else parse_leaf(s, t);
 }
 
-static bool ends_operand(const Readings *r, Token t) {
+static bool ends_operand(const Readings *r, enum Token t) {
   return end_token(t) ||
     (r->depth == 1 &&
       ((delimiter(t) && !opening_delimiter(t)) ||
@@ -2454,7 +2298,7 @@ static GroupForm group_form(bool value, bool type) {
   return (GroupForm)((value ? VALUE_GROUP : 0) | (type ? TYPE_GROUP : 0));
 }
 
-static bool mismatched(const Readings *r, Token t) {
+static bool mismatched(const Readings *r, enum Token t) {
   size_t i = r->depth - 1;
   if (!delimiter(t) || opening_delimiter(t) || t == r->spans[i].open + 1)
     return false;
@@ -2474,11 +2318,14 @@ static GroupForm inspect_operand(
   const GroupForm run = group_form(positions(&r->spans[0]), true);
   bool chain = true, first = true;
   for (unsigned agreed = 0; agreed < WINDOW && !r->failed;) {
-    Token t = read_source_token(p, &r->spans[r->depth - 1].directives);
-    if (r->depth == 1 && section_token(t)) continue;
+    enum Token t = enclosing_token(p, &r->spans[r->depth - 1].directives);
     if (r->depth == 1)
       ended = group_form(complete_value(&r->spans[0]), complete_value(&cast));
-    if (ends_operand(r, t) || (r->depth == 1 && p->depth) || mismatched(r, t))
+    if (
+      ends_operand(r, t) ||
+      (r->depth == 1 && t == TOK_IF_HASH) ||
+      mismatched(r, t)
+    )
       return ended;
     parse_token(r, t);
     const Span *value = &r->spans[0], *group = &r->spans[1];
@@ -2486,13 +2333,13 @@ static GroupForm inspect_operand(
     agreed += agreed != 0;
     if (r->depth > 1) continue;
     if (round) {
-      *shared &= !first || !group->owner;
+      *shared &= !first || !group->direct_section;
       first = false;
       unsigned readings = span_readings(group);
       chain &= group->open == TOK_P_LPAREN &&
         (readings & TYPE_NAME) &&
         (!(readings & EXPRESSION) || (run == SHARED_GROUP && !group->typed)) &&
-        !group->sections;
+        !group->contains_section;
       *groups += chain;
       read_group(r, &cast, group);
     } else {
@@ -2501,6 +2348,8 @@ static GroupForm inspect_operand(
     }
     form = group_form(positions(value), positions(&cast));
     chain &= form == run;
+    // A second type in parentheses still needs an operand before a boundary.
+    if (round && form == TYPE_GROUP && positions(&cast) == AFTER_CAST) continue;
     bool settled = !r->refused ||
       shared_cast_operator(t) ||
       (t >= TOK_P_SLASH && t <= TOK_P_COMMA);
@@ -2526,25 +2375,24 @@ static GroupForm read_parentheses(
   TSLexer *lexer,
   Scanner *state,
   OperandContext context,
-  Strictness *strictness
+  bool strict
 ) {
   TokenProbe probe;
   init_source_probe(&probe, lexer);
   bool typed = false;
   Readings r;
   init_readings(&r);
-  r.strictness = *strictness;
+  r.strict = strict;
   parse_token(&r, TOK_P_LPAREN);
   uint32_t groups = 0;
   bool size = context.previous == SIZE_OPERATOR;
   bool operand = size || context.previous == ALIGNMENT_WORD;
   while (r.depth > 1 && !r.failed) {
-    Token t = read_source_token(&probe, &r.spans[r.depth - 1].directives);
+    enum Token t = enclosing_token(&probe, &r.spans[r.depth - 1].directives);
     if (end_token(t)) break;
     parse_token(&r, t);
     const Span *contents = &r.spans[1];
-    if (r.depth != 2 || r.section_count || (operand && contents->whole))
-      continue;
+    if (r.depth != 2 || contents->direct_section) continue;
     bool value = positions(contents);
     if (!value && !contents->types) break;
     typed = !value;
@@ -2554,9 +2402,9 @@ static GroupForm read_parentheses(
     const Span contents = r.spans[1];
     unsigned readings = span_readings(&contents);
     form = group_form(readings & EXPRESSION, readings & TYPE_NAME);
-    bool shared = operand && contents.whole;
+    bool shared = operand && contents.whole_section;
     if (shared) form = SHARED_GROUP;
-    else shared = !contents.sections && !contents.typed;
+    else shared = !contents.contains_section && !contents.typed;
     state->certain_calls = certified_parentheses(&r);
     if (
       context.previous != ALIGNMENT_WORD &&
@@ -2580,7 +2428,6 @@ static GroupForm read_parentheses(
   if (form == NO_GROUP) {
     groups = 0;
     if (!r.refused) form = typed ? TYPE_GROUP : VALUE_GROUP;
-    *strictness = r.partial ? ONE_PATH : ANY_TOKENS;
   }
   if (form == SHARED_GROUP && groups) --groups;
   if (form != VALUE_GROUP && groups > state->group_run.groups)
@@ -2603,36 +2450,36 @@ static bool skip_pragma_operand(TokenProbe *probe) {
   return complete;
 }
 
-static Token next_c_token(TokenProbe *probe) {
-  Token token;
+static enum Token next_c_token(TokenProbe *probe) {
+  enum Token token;
   do {
     token = next_nontrivia(probe);
   } while (token == TOK_KW__PRAGMA && skip_pragma_operand(probe));
   return token;
 }
 
-static Token next_call_token(TokenProbe *probe, Readings *r) {
+static enum Token next_call_token(TokenProbe *probe, Readings *r) {
   uint32_t pairs = probe->pragma_pairs;
-  Token token = next_c_token(probe);
+  enum Token token = next_c_token(probe);
   r->parentheses += probe->pragma_pairs - pairs;
   return token;
 }
 
-static Token inspect_call(TSLexer *lexer, Scanner *state) {
+static enum Token inspect_call(TSLexer *lexer, Scanner *state) {
   TokenProbe probe;
   init_source_probe(&probe, lexer);
   Readings r;
   init_readings(&r);
-  r.strictness = EVERY_BRANCH;
+  r.strict = true;
   r.spans[0].callee = true;
   r.spans[0].last = TOK_IDENTIFIER;
   parse_token(&r, TOK_P_LPAREN);
   while (r.depth > 1 && !r.failed) {
-    Token token = next_call_token(&probe, &r);
+    enum Token token = next_call_token(&probe, &r);
     if (end_token(token) || starts_directive(token)) break;
     parse_token(&r, token);
   }
-  Token start = TOKEN_COUNT;
+  enum Token start = TOKEN_COUNT;
   if (r.depth == 1) {
     if (span_readings(&r.spans[1]) & ARGUMENTS) {
       start = TOK_CALL_START;
@@ -2644,8 +2491,8 @@ static Token inspect_call(TSLexer *lexer, Scanner *state) {
   return start;
 }
 
-static bool read_condition_operand(TokenProbe *probe, Token *token) {
-  Token first = *token;
+static bool read_condition_operand(TokenProbe *probe, enum Token *token) {
+  enum Token first = *token;
   bool defined = first == TOK_DEFINED;
   if (!defined && (!primary_token(first) || first == TOK_STRING_OPEN))
     return false;
@@ -2663,14 +2510,14 @@ static bool read_condition_operand(TokenProbe *probe, Token *token) {
 }
 
 static bool condition_expression(TokenProbe *probe) {
-  Token token = next_nontrivia(probe);
-  Token local[16], *open = local;
+  enum Token token = next_nontrivia(probe);
+  enum Token local[16], *open = local;
   size_t depth = 0, capacity = COUNT(local);
   bool value = token == TOK_DIRECTIVE_END, valid = true;
   while (valid) {
     if (token == (value ? TOK_P_QUESTION : TOK_P_LPAREN)) {
       if (depth == capacity) {
-        Token *larger = grow_buffer(open, local, &capacity, sizeof(*open));
+        enum Token *larger = grow_buffer(open, local, &capacity, sizeof(*open));
         if (!larger) break;
         open = larger;
       }
@@ -2698,7 +2545,7 @@ static bool condition_expression(TokenProbe *probe) {
     (token == TOK_DIRECTIVE_END || probe->lexer.eof(&probe->lexer));
 }
 
-static Token condition_start(TSLexer *lexer) {
+static enum Token condition_start(TSLexer *lexer) {
   TokenProbe probe;
   init_probe(&probe, lexer, CONDITION);
   bool expression = condition_expression(&probe);
@@ -2706,12 +2553,14 @@ static Token condition_start(TSLexer *lexer) {
   return expression ? TOK_EXPRESSION_START : TOK_PREPROCESSING_ONLY_START;
 }
 
-static Token call_start(TSLexer *lexer, Scanner *state, const bool *valid) {
+static enum Token
+call_start(TSLexer *lexer, Scanner *state, const bool *valid) {
   state->context.previous = OTHER_TOKEN;
-  Token start = TOK_CALL_START;
+  enum Token start = TOK_CALL_START;
   if (valid[TOK_PP_START] || valid[TOK_EXTERNAL_PP_START]) {
-    Token form = state->group == AFTER_KNOWN_OPEN ? TOK_CALL_START
-                                                  : inspect_call(lexer, state);
+    enum Token form = state->group == AFTER_KNOWN_OPEN
+      ? TOK_CALL_START
+      : inspect_call(lexer, state);
     if (form != TOKEN_COUNT && valid[TOK_EXTERNAL_PP_START])
       start = TOK_EXTERNAL_PP_START;
     else if (form == TOK_PP_START) start = form;
@@ -2732,66 +2581,47 @@ static void prepare_group(TSLexer *lexer, Scanner *next) {
   finish_probe(&p);
 }
 
-typedef struct {
-  uint8_t incoming, alternatives;
-  bool has_else;
-} IdentifierBranch;
-
 static bool identifier_list_ahead(TSLexer *lexer) {
-  enum { START = 1, IDENTIFIER = 2, COMMA = 4 };
-  IdentifierBranch local[16], *branches = local;
-  size_t capacity = COUNT(local);
-  uint8_t paths = START;
-  bool has_tokens = false, accepted = false;
   TokenProbe probe;
   init_probe(&probe, lexer, CODE);
+  enum Token previous = TOK_P_LPAREN;
+  uint32_t depth = 0;
+  bool content = false, accepted = false;
   for (;;) {
-    Token token = next_source_token(&probe);
-    if (token == TOKEN_COUNT) break;
-    if (token == TOK_IF_HASH) {
-      if (probe.depth > capacity) {
-        IdentifierBranch *larger =
-          grow_buffer(branches, local, &capacity, sizeof(*branches));
-        if (!larger) break;
-        branches = larger;
-      }
-      branches[probe.depth - 1] = (IdentifierBranch){.incoming = paths};
-    } else if (token == TOK_PP_ELIF || token == TOK_PP_ELSE) {
-      if (branches[probe.depth - 1].has_else) break;
-      IdentifierBranch *branch = &branches[probe.depth - 1];
-      branch->alternatives |= paths;
-      branch->has_else = token == TOK_PP_ELSE;
-      paths = branch->incoming;
-    } else if (token == TOK_PP_ENDIF) {
-      IdentifierBranch branch = branches[probe.depth];
-      paths |= branch.alternatives | (branch.has_else ? 0 : branch.incoming);
-    } else if (token == TOK_IDENTIFIER) {
-      has_tokens = true;
-      paths = (paths & (START | COMMA)) ? IDENTIFIER : 0;
-    } else if (token == TOK_P_COMMA) {
-      has_tokens = true;
-      paths = (paths & IDENTIFIER) ? COMMA : 0;
-    } else {
+    enum Token token = next_source_token(&probe);
+    if (section_token(token)) {
+      if (
+        probe.depth < depth || (probe.depth == depth && token != TOK_PP_ENDIF)
+      )
+        previous = TOK_IF_HASH;
+      continue;
+    }
+    if (probe.depth != depth) previous = TOK_IF_HASH;
+    depth = probe.depth;
+    if (token != TOK_IDENTIFIER && token != TOK_P_COMMA) {
       accepted = token == TOK_P_RPAREN &&
-        probe.depth == 0 &&
-        has_tokens &&
-        (paths & (START | IDENTIFIER));
+        !probe.depth &&
+        content &&
+        previous != TOK_P_COMMA;
       break;
     }
+    if (token == previous || (token == TOK_P_COMMA && previous == TOK_P_LPAREN))
+      break;
+    previous = token;
+    content = true;
   }
-  if (branches != local) ts_free(branches);
   finish_probe(&probe);
   return accepted;
 }
 
-static Token
+static enum Token
 scan_replacement(Reader *r, Mode *next, Scanner *state, const uint8_t *data) {
   const Mode mode = state->mode;
   Macro *macro = &state->macro;
   uint8_t local[64];
   Word operand = local_word(local, COUNT(local));
   if (macro->name_bytes || macro->variadic) r->word = &operand;
-  Token token = scan(r, next);
+  enum Token token = scan(r, next);
   if (!trivia_token(token)) {
     if (
       token == TOK_IDENTIFIER &&
@@ -2825,11 +2655,12 @@ static bool decided_form(Scanner *state, GroupForm *form) {
   return known || certain;
 }
 
-static Token
+static enum Token
 open_parenthesis(TSLexer *lexer, Scanner *state, const bool *valid) {
   unsigned previous =
     state->context.pragmas ? OTHER_TOKEN : state->context.previous;
-  bool operand = (valid[TOK_TYPE_OPEN] || valid[TOK_SHARED_OPEN]) &&
+  bool operand = !(previous == AFTER_IDENTIFIER && valid[TOK_P_LPAREN]) &&
+    (valid[TOK_TYPE_OPEN] || valid[TOK_SHARED_OPEN]) &&
     !valid[TOK_MACRO_OPEN] &&
     !valid[TOK_P_ARROW];
   bool atomic = previous == ATOMIC_WORD;
@@ -2849,11 +2680,11 @@ open_parenthesis(TSLexer *lexer, Scanner *state, const bool *valid) {
     };
     TokenProbe replay;
     init_probe(&replay, lexer, CODE);
-    Strictness strictness = EVERY_BRANCH;
-    do {
+    form = read_parentheses(&replay.lexer, state, context, true);
+    if (!form) {
       rewind_probe(&replay);
-      form = read_parentheses(&replay.lexer, state, context, &strictness);
-    } while (!form);
+      form = read_parentheses(&replay.lexer, state, context, false);
+    }
     finish_probe(&replay);
   }
   if (identifiers) return TOK_IDENTIFIER_LIST_OPEN;
@@ -2864,7 +2695,7 @@ open_parenthesis(TSLexer *lexer, Scanner *state, const bool *valid) {
     : TOK_P_LPAREN;
 }
 
-static bool open_form(Token token) {
+static bool open_form(enum Token token) {
   return token == TOK_P_LPAREN ||
     token == TOK_ATOMIC_OPEN ||
     token == TOK_IDENTIFIER_LIST_OPEN ||
@@ -2872,7 +2703,7 @@ static bool open_form(Token token) {
     token == TOK_SHARED_OPEN;
 }
 
-static void follow_token(Context *context, Token token) {
+static void follow_token(Context *context, enum Token token) {
   if (token == TOK_KW__PRAGMA) {
     ++context->pragmas;
     return;
@@ -2935,7 +2766,7 @@ void tree_sitter_c_external_scanner_deserialize(
   if (length) memcpy(storage, buffer, length);
 }
 
-static bool read_next_token(Reader *r, Scanner *state, Token token) {
+static bool read_next_token(Reader *r, Scanner *state, enum Token token) {
   Mode mode = state->mode;
   int32_t c = r->after;
   while (blank(c) || c == '\n') {
@@ -2947,8 +2778,9 @@ static bool read_next_token(Reader *r, Scanner *state, Token token) {
     return complete || c == '(';
   TokenProbe probe;
   init_following_probe(&probe, r, mode);
-  Token next = complete ? probe_token(&probe) : next_source_token(&probe);
+  enum Token next = complete ? probe_token(&probe) : next_source_token(&probe);
   while (!complete && section_token(next)) next = next_source_token(&probe);
+  if (probe.depth) next = TOK_IF_HASH;
   // A pragma between a name and '(' is an extra only in the C reading.
   if (token == TOK_IDENTIFIER && probe.pragma_pairs && next == TOK_P_LPAREN)
     state->context.previous = BEFORE_PRAGMA;
@@ -2956,7 +2788,7 @@ static bool read_next_token(Reader *r, Scanner *state, Token token) {
   return complete || next == TOK_P_LPAREN;
 }
 
-static void finish_token(Reader *r, Scanner *state, Token token) {
+static void finish_token(Reader *r, Scanner *state, enum Token token) {
   if (
     state->group != ORDINARY ||
     token == TOK_LAYOUT ||
@@ -2973,14 +2805,55 @@ static void finish_token(Reader *r, Scanner *state, Token token) {
     context->previous = OTHER_TOKEN;
 }
 
-static Token start_marker(TSLexer *lexer, Scanner *state, const bool *valid) {
+// Limit the alternative token reading to a possible section before this item ends.
+static bool before_section(TSLexer *lexer, Scanner *state) {
+  TokenProbe p;
+  init_probe(&p, lexer, state->mode);
+  p.preprocessing = true;
+  uint16_t prefix = 0;
+  enum Token token;
+  unsigned depth = 0;
+  bool content = false, block = false;
+  for (;;) {
+    token = next_source_token(&p);
+    if (end_token(token)) break;
+    if (token == TOK_IF_HASH) {
+      if (depth) break;
+      do {
+        token = next_source_token(&p);
+      } while (section_token(token) && p.depth);
+      if (!p.depth) continue;
+      break;
+    }
+    if (token == TOK_P_SEMI && !depth) break;
+    if (!content) block = token == TOK_KW_DO;
+    if (opening_delimiter(token)) {
+      if (token == TOK_P_LBRACE && !block) break;
+      ++depth;
+    } else if (delimiter(token)) {
+      if (!depth) break;
+      --depth;
+    }
+    content = true;
+    if (prefix < UINT16_MAX) ++prefix;
+  }
+  bool interrupted = content && p.depth != 0 && depth == 0 && !end_token(token);
+  finish_probe(&p);
+  // A probe token may use multiple scanner tokens. Counting down on each
+  // piece gives a lower bound on the remaining section-free prefix.
+  if (!p.depth) state->section_free = prefix;
+  return interrupted;
+}
+
+static enum Token
+start_marker(TSLexer *lexer, Scanner *state, const bool *valid) {
   if (valid[TOK_MACRO_OPEN] && valid[TOK_PP_CLOSE]) return TOKEN_COUNT;
   if (state->context.previous == BEFORE_PRAGMA && valid[TOK_BEFORE_PRAGMA]) {
     state->context.previous = AFTER_IDENTIFIER;
     return TOK_BEFORE_PRAGMA;
   }
   if (state->mode == CONDITION && valid[TOK_EXPRESSION_START]) {
-    Token start = condition_start(lexer);
+    enum Token start = condition_start(lexer);
     if (start == TOK_PREPROCESSING_ONLY_START) state->mode = CONDITION_TOKENS;
     return start;
   }
@@ -2995,14 +2868,15 @@ static Token start_marker(TSLexer *lexer, Scanner *state, const bool *valid) {
   return TOKEN_COUNT;
 }
 
-static Token group_marker(TSLexer *lexer, Scanner *state, const bool *valid) {
+static enum Token
+group_marker(TSLexer *lexer, Scanner *state, const bool *valid) {
   if (state->group == INITIAL && possible_hash(lexer)) {
     state->group = ORDINARY;
     prepare_group(lexer, state);
     if (state->group != BEFORE_TRANSPARENT) return TOK_LAYOUT;
   }
   const bool section = !valid[TOK_IF_HASH];
-  Token marker;
+  enum Token marker;
   switch (state->group) {
     case BEFORE_TRANSPARENT:
       state->group = ENTER_TRANSPARENT;
@@ -3028,9 +2902,11 @@ static Token group_marker(TSLexer *lexer, Scanner *state, const bool *valid) {
   return marker;
 }
 
-static void update_context(Scanner *state, Token token) {
+static void update_context(Scanner *state, enum Token token) {
   if (starts_directive(token)) {
-    bool branch = token == TOK_BRANCH_HASH && !state->transparent_depth;
+    bool branch = (token == TOK_BRANCH_HASH || token == TOK_IF_HASH) &&
+      !state->transparent_depth &&
+      state->group != ENTER_TRANSPARENT;
     state->outer = branch ? (Context){0} : state->context;
     state->context = (Context){0};
   } else if (token == TOK_DIRECTIVE_END) {
@@ -3042,7 +2918,7 @@ static void update_context(Scanner *state, Token token) {
   else if (!trivia_token(token)) follow_token(&state->context, token);
 }
 
-static void update_lookahead(Scanner *state, Token token) {
+static void update_lookahead(Scanner *state, enum Token token) {
   bool directive = starts_directive(token) || token == TOK_DIRECTIVE_END;
   if (directive) state->certain_calls = 0;
   GroupRun *run = &state->group_run;
@@ -3051,7 +2927,7 @@ static void update_lookahead(Scanner *state, Token token) {
   else if (!run->depth || directive) *run = (GroupRun){0};
 }
 
-static void update_group(Scanner *state, Mode mode, Token token) {
+static void update_group(Scanner *state, Mode mode, enum Token token) {
   GroupPhase phase = state->group;
   state->group = ORDINARY;
   if (token == TOK_IF_HASH) {
@@ -3077,7 +2953,8 @@ static void update_group(Scanner *state, Mode mode, Token token) {
     state->group = AFTER_TRIVIA;
 }
 
-static Token preprocessing_token(TSLexer *lexer, Scanner *state, Token token) {
+static enum Token
+preprocessing_token(TSLexer *lexer, Scanner *state, enum Token token) {
   if (state->pp_depth) {
     if (starts_directive(token)) return TOKEN_COUNT;
     if (token >= TOK_KW_AUTO && token <= TOK_KW__PRAGMA) return TOK_IDENTIFIER;
@@ -3091,11 +2968,11 @@ static Token preprocessing_token(TSLexer *lexer, Scanner *state, Token token) {
     delimiter(token) &&
     !paired_delimiter(lexer, &state->pairing, state->mode, token)
   )
-    return (Token)(TOK_UNPAIRED_LBRACKET + (token - TOK_P_LBRACKET));
+    return (enum Token)(TOK_UNPAIRED_LBRACKET + (token - TOK_P_LBRACKET));
   return token;
 }
 
-static Token source_token(
+static enum Token source_token(
   Reader *r,
   Scanner *state,
   const uint8_t *data,
@@ -3105,7 +2982,7 @@ static Token source_token(
   const bool replacement = in_replacement(mode);
   const bool certain = state->certain_calls;
   Mode next = mode;
-  Token token =
+  enum Token token =
     replacement ? scan_replacement(r, &next, state, data) : scan(r, &next);
   state->mode = next;
   if (replacement || mode == CONDITION_TOKENS || state->pp_depth)
@@ -3122,6 +2999,15 @@ static Token source_token(
     )
       token = TOK_ATOMIC_QUALIFIER;
   }
+  if (token == TOK_DIRECTIVE_END) state->directive_gap = AFTER_DIRECTIVE;
+  else if (
+    state->directive_gap && !trivia_token(token) && token != TOK_ENCODING_PREFIX
+  )
+    state->directive_gap = primary_token(token) ||
+        token == TOK_BASE_PREFIX ||
+        token == TOK_DECIMAL_POINT
+      ? SEPARATED_ATOM
+      : NO_GAP;
   update_context(state, token);
   update_lookahead(state, token);
   if (token == TOK_LAYOUT && state->literal.quote && valid[TOK_LITERAL_TEXT])
@@ -3155,12 +3041,33 @@ bool tree_sitter_c_external_scanner_scan(
     .lexer = lexer,
     .number = &next.number,
     .continuation = &next.continuation,
-    .preprocessing = next.pp_depth != 0
+    .preprocessing = next.pp_depth != 0,
+    .fragment = valid[TOK_OTHER_PREPROCESSING_TOKEN] && !valid[TOK_MACRO_OPEN]
   };
   mark(&reader);
-  Token token;
+  enum Token token;
   if (next.continuation) token = continuation_piece(&reader);
-  else if (next.number.part) token = number_piece(&reader, next.mode);
+  else if (valid[TOK_NAME_END] && !valid[TOK_IDENTIFIER])
+    token = identifier_piece(&reader);
+  else if (
+    next.mode == INCLUDE_ARGUMENT &&
+    (lexer->lookahead == '<' || lexer->lookahead == '"') &&
+    valid[TOK_HEADER_NAME]
+  ) {
+    int32_t closing = lexer->lookahead == '<' ? '>' : '"';
+    advance(&reader);
+    int32_t c = logical(&reader);
+    bool text = c != closing;
+    while (c != END && c != '\n' && c != closing) c = logical(&reader);
+    token = text && c == closing ? TOK_HEADER_NAME : TOK_INCLUDE_FALLBACK;
+    next.mode = DIRECTIVE_BODY;
+  } else if (valid[TOK_HEADER_ANGLE] && !valid[TOK_IDENTIFIER]) {
+    bool angle = lexer->lookahead == '<';
+    next.continuation = angle ? '>' : '"';
+    advance(&reader);
+    mark(&reader);
+    token = angle ? TOK_HEADER_ANGLE : TOK_HEADER_QUOTE;
+  } else if (next.number.part) token = number_piece(&reader, next.mode);
   else if (
     next.literal.quote &&
     valid[TOK_LITERAL_TEXT] &&
@@ -3175,10 +3082,26 @@ bool tree_sitter_c_external_scanner_scan(
         next.mode == CONDITION_TOKENS ||
         next.mode == DIRECTIVE_BODY ||
         next.mode == ERROR_TEXT;
-      token = preprocessing ? TOK_LITERAL_TEXT : TOKEN_COUNT;
+      if (preprocessing) token = TOK_LITERAL_TEXT;
+      else if (valid[TOK_MACRO_OPEN]) return false;
     }
   } else {
-    Token marker = start_marker(lexer, &next, valid);
+    if (
+      valid[TOK_ATOM_END] &&
+      !valid[TOK_MACRO_OPEN] &&
+      next.directive_gap != SEPARATED_ATOM
+    ) {
+      lexer->result_symbol = TOK_ATOM_END;
+      return true;
+    }
+    // A directive breaks adjacency even when it is an extra in the C reading.
+    if (next.directive_gap == SEPARATED_ATOM && !next.literal.quote) {
+      if (!valid[TOK_AFTER_DIRECTIVE]) return false;
+      storage->state.directive_gap = NO_GAP;
+      lexer->result_symbol = TOK_AFTER_DIRECTIVE;
+      return true;
+    }
+    enum Token marker = start_marker(lexer, &next, valid);
     if (marker == TOKEN_COUNT) {
       marker = group_marker(lexer, &next, valid);
       if (marker != TOKEN_COUNT && !valid[marker]) return false;
@@ -3188,9 +3111,32 @@ bool tree_sitter_c_external_scanner_scan(
       lexer->result_symbol = (TSSymbol)marker;
       return true;
     }
+    if (
+      !next.section_free &&
+      !next.checked_section &&
+      valid[TOK_BEFORE_SECTION] &&
+      !valid[TOK_MACRO_OPEN] &&
+      !next.pp_depth &&
+      !in_directive(next.mode) &&
+      !next.literal.quote &&
+      !blank(lexer->lookahead) &&
+      lexer->lookahead != '\n' &&
+      lexer->lookahead != '#' &&
+      lexer->lookahead != '/' &&
+      !lexer->eof(lexer)
+    ) {
+      next.checked_section = true;
+      lexer->result_symbol =
+        before_section(lexer, &next) ? TOK_BEFORE_SECTION : TOK_LAYOUT;
+      storage->state = next;
+      return true;
+    }
+    next.checked_section = false;
     token = source_token(&reader, &next, storage->macro_data, valid);
   }
   if (token == TOKEN_COUNT || !valid[token]) return false;
+  if (starts_directive(token)) next.section_free = 0;
+  else if (next.section_free && !trivia_token(token)) --next.section_free;
   if (token == TOK_MACRO_OPEN)
     inspect_definition(lexer, &next.macro, storage->macro_data);
   if (
@@ -3201,6 +3147,16 @@ bool tree_sitter_c_external_scanner_scan(
   )
     prepare_group(lexer, &next);
   finish_token(&reader, &next, token);
+  if (reader.name_prefix) {
+    bool text = reader.name_prefix == 't';
+    if (!text) next.continuation = reader.name_prefix;
+    token = token == TOK_IDENTIFIER
+      ? (text ? TOK_IDENTIFIER_HEAD : TOK_IDENTIFIER_UCN)
+      : token == TOK_MACRO_PARAMETER_REFERENCE
+      ? (text ? TOK_PARAMETER_HEAD : TOK_PARAMETER_UCN)
+      : (text ? TOK_STRINGIFIED_HEAD : TOK_STRINGIFIED_UCN);
+    if (!valid[token]) return false;
+  }
   storage->state = next;
   lexer->result_symbol = (TSSymbol)token;
   return true;

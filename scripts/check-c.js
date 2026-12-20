@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
-import { root } from "./tree-sitter.js";
+import { root, tokenName } from "./tree-sitter.js";
 
 const warnings = ["-Wall", "-Wextra", "-Werror", "-pedantic"];
 const scanner = "src/scanner.c";
@@ -123,15 +123,22 @@ function checkExternalTokenOrder(clang, directory) {
     readFileSync(join(root, "src/grammar.json"), "utf8"),
   );
   const assertions = grammar.externals.map(
-    ({ name }, index) =>
-      `typedef char external_${index}[TOK_${name.replace(/^_/, "").toUpperCase()} == ${index} ? 1 : -1];`,
+    (external, index) =>
+      `typedef char external_${index}[${tokenName(external)} == ${index} ? 1 : -1];`,
   );
   assertions.push(
     `typedef char external_count[TOKEN_COUNT == ${grammar.externals.length} ? 1 : -1];`,
   );
   const path = join(directory, "token-order.c");
   writeFileSync(path, ['#include "tokens.h"', ...assertions, ""].join("\n"));
-  run(clang, ["-std=c99", ...warnings, "-Isrc", "-fsyntax-only", path]);
+  for (const standard of ["c99", "c17"])
+    run(clang, [
+      `-std=${standard}`,
+      ...warnings,
+      "-Isrc",
+      "-fsyntax-only",
+      path,
+    ]);
 }
 
 function checkAllocatorSymbols(clang, directory) {
@@ -175,7 +182,10 @@ function main(args) {
   const { clang, clangd, clangFormat } = testing
     ? {
         clang: findExecutable(
-          process.env.CC ?? "cc",
+          process.env.CC ??
+            (process.platform === "darwin"
+              ? "/opt/homebrew/opt/llvm/bin/clang"
+              : "clang"),
           (process.env.PATH ?? "").split(delimiter),
         ),
         clangd: "",
