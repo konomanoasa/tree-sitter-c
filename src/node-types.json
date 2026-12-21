@@ -1069,10 +1069,6 @@
           "named": true
         },
         {
-          "type": "control_line",
-          "named": true
-        },
-        {
           "type": "declaration",
           "named": true
         },
@@ -1098,10 +1094,6 @@
         },
         {
           "type": "labeled_statement",
-          "named": true
-        },
-        {
-          "type": "non_directive",
           "named": true
         },
         {
@@ -4155,10 +4147,6 @@
             "named": true
           },
           {
-            "type": "control_line",
-            "named": true
-          },
-          {
             "type": "expression_statement",
             "named": true
           },
@@ -4176,10 +4164,6 @@
           },
           {
             "type": "labeled_statement",
-            "named": true
-          },
-          {
-            "type": "non_directive",
             "named": true
           },
           {
@@ -4579,10 +4563,6 @@
             "named": true
           },
           {
-            "type": "control_line",
-            "named": true
-          },
-          {
             "type": "expression_statement",
             "named": true
           },
@@ -4600,10 +4580,6 @@
           },
           {
             "type": "labeled_statement",
-            "named": true
-          },
-          {
-            "type": "non_directive",
             "named": true
           },
           {
@@ -6344,10 +6320,6 @@
             "named": true
           },
           {
-            "type": "control_line",
-            "named": true
-          },
-          {
             "type": "expression_statement",
             "named": true
           },
@@ -6365,10 +6337,6 @@
           },
           {
             "type": "labeled_statement",
-            "named": true
-          },
-          {
-            "type": "non_directive",
             "named": true
           },
           {
@@ -6394,10 +6362,6 @@
             "named": true
           },
           {
-            "type": "control_line",
-            "named": true
-          },
-          {
             "type": "expression_statement",
             "named": true
           },
@@ -6415,10 +6379,6 @@
           },
           {
             "type": "labeled_statement",
-            "named": true
-          },
-          {
-            "type": "non_directive",
             "named": true
           },
           {
@@ -6530,10 +6490,6 @@
             "named": true
           },
           {
-            "type": "control_line",
-            "named": true
-          },
-          {
             "type": "expression_statement",
             "named": true
           },
@@ -6551,10 +6507,6 @@
           },
           {
             "type": "labeled_statement",
-            "named": true
-          },
-          {
-            "type": "non_directive",
             "named": true
           },
           {
@@ -7002,10 +6954,6 @@
       "required": false,
       "types": [
         {
-          "type": "control_line",
-          "named": true
-        },
-        {
           "type": "declaration",
           "named": true
         },
@@ -7015,10 +6963,6 @@
         },
         {
           "type": "if_section",
-          "named": true
-        },
-        {
-          "type": "non_directive",
           "named": true
         },
         {

@@ -107,11 +107,6 @@ function branchRules(context, branch) {
   };
 }
 
-const repeatedRules = (context, item) =>
-  conditionalRules(context, ($) =>
-    repeat(choice(item($), groupRef($, context, "if_section"))),
-  );
-
 // The penalty favors the outermost owner of each group.
 const ownedSection = ($, context) =>
   prec.dynamic(-1, groupRef($, context, "if_section"));
@@ -224,12 +219,11 @@ function listGrammar(
   const group = ($) => groupRef($, name, "if_section");
   const span = `_${name}_span`;
   const elements = `_${name}_entries`;
-  const run = ($) =>
-    braced
-      ? seq(optional($._list_directives), separated(item($), p($, ",")))
-      : separated(item($), p($, ","));
-  const leadingComma = ($) =>
-    braced ? seq(optional($._list_directives), p($, ",")) : p($, ",");
+  const directives = ($) => (braced ? [$._list_directives] : []);
+  const leadingDirectives = ($) => directives($).map((rule) => optional(rule));
+  const items = ($) => separated(item($), p($, ","));
+  const run = ($) => seq(...leadingDirectives($), items($));
+  const leadingComma = ($) => seq(...leadingDirectives($), p($, ","));
   const ellipsis = ($) =>
     seq(p($, "..."), optional($._ellipsis_trivia_end), repeat(group($)));
   const variadicParameters = ($) =>
@@ -242,18 +236,24 @@ function listGrammar(
     );
   const rules = {
     [elements]: ($) =>
-      choice(run($), seq($[span], optional(p($, ",")), run($))),
+      choice(run($), seq($[span], optional(p($, ",")), items($))),
     [span]: ($) =>
       seq(
-        optional(seq(choice($[elements], $[span]), optional(p($, ",")))),
+        optional(
+          choice(
+            seq(choice($[elements], $[span]), optional(p($, ","))),
+            ...directives($),
+          ),
+        ),
         group($),
       ),
     [root]: ($) => choice($[elements], $[span]),
     ...conditionalRules(name, ($) =>
       optional(
         choice(
-          leadingComma($),
-          prec.dynamic(-3 * preprocessingFallback, fragmentTokens($)),
+          seq(leadingComma($), ...leadingDirectives($)),
+          ...directives($),
+          splitFallback(fragmentTokens($)),
           seq(
             optional(leadingComma($)),
             choice(
@@ -357,15 +357,17 @@ const typeQualifier = ($, atomic) =>
       word === "_Atomic" ? alias(atomic, word) : kw($, word),
     ),
   );
-const declaratorQualifier = ($) =>
-  alias($._declarator_qualifier, $.type_qualifier);
-const specifierNode = ($, rule) =>
-  field("specifiers", alias(rule, $.declaration_specifiers));
 const declarationSpecifiers = ($, options) =>
-  specifiers.list($, (list) => specifierNode($, list), options);
-const initialValue = ($) => field("initializer", $.initializer);
+  specifiers.list(
+    $,
+    (list) => field("specifiers", alias(list, $.declaration_specifiers)),
+    options,
+  );
 const initDeclarator = ($, name) =>
-  seq(field("declarator", name), optional(seq(p($, "="), initialValue($))));
+  seq(
+    field("declarator", name),
+    optional(seq(p($, "="), field("initializer", $.initializer))),
+  );
 const parens = ($, item) => seq(p($, "("), item, p($, ")"));
 const parenthesizedType = ($) =>
   seq(alias($._type_open, "("), field("type", typeName($)), p($, ")"));
@@ -547,16 +549,27 @@ const conditionalValue = ($, name, value) =>
 const typeName = ($) =>
   conditionalValue($, "type", choice($.type_name, unresolvedOperand($)));
 const unresolvedItem = ($) => {
-  const part = seq(
-    alias($._unresolved_block_item, $.pp_tokens),
-    optional($._list_directives),
-  );
+  const part = alias($._unresolved_block_item, $.pp_tokens);
   return prec.right(
     choice(seq(part, p($, ";")), prec.dynamic(-2 * decisive, part)),
   );
 };
 
 const ppAtom = ($, rule) => alias(rule, $.preprocessing_token);
+const ppNumbers = ($, constant) => [
+  alias(constant, $.pp_number),
+  alias($._invalid_pp_number, $.pp_number),
+  $.pp_number,
+];
+const quotedOrOther = ($, adjacent = false) =>
+  choice(
+    alias($._fragment_string, $.string_literal),
+    alias($._fragment_char, $.character_constant),
+    $.other_preprocessing_token,
+    ...(adjacent
+      ? []
+      : [alias($._separated_other, $.other_preprocessing_token)]),
+  );
 const ppParens = ($, start) =>
   seq(p($, "("), start, repeat($._pp_part), alias($._pp_close, ")"));
 const groupedName = ($, name, group) =>
@@ -575,6 +588,8 @@ const unresolvedOrSingle = ($, single) =>
   );
 
 function preprocessingFallbackRules() {
+  const atom = ($, adjacent) =>
+    choice(...ppNumbers($, $._source_constant), quotedOrOther($, adjacent));
   return {
     _expression_pp_tokens: ($) =>
       prec.dynamic(
@@ -587,14 +602,6 @@ function preprocessingFallbackRules() {
     _external_pp_group: ($) => ppParens($, $._external_pp_start),
 
     _unresolved_name: ($) => $.identifier,
-    _unresolved_number: ($) =>
-      field("constant", choice($.integer_constant, $.floating_constant)),
-    _unresolved_literal: ($) =>
-      choice(
-        alias($._unresolved_number, $.pp_number),
-        $.character_constant,
-        $.string_literal,
-      ),
     _unresolved_word: ($) =>
       prec.right(choice(ppAtom($, $._unresolved_name), $._external_pp_tokens)),
     // Only the first token of a run may carry the marker after a directive.
@@ -614,22 +621,10 @@ function preprocessingFallbackRules() {
           ),
         ),
       ),
-    _adjacent_number: ($) =>
-      field(
-        "constant",
-        choice(
-          alias($._source_integer, $.integer_constant),
-          alias($._source_float, $.floating_constant),
-        ),
-      ),
-    _adjacent_literal: ($) =>
-      choice(
-        seq(alias($._adjacent_number, $.pp_number), $._atom_end),
-        seq(alias($._source_string, $.string_literal), $._atom_end),
-        seq(alias($._source_char, $.character_constant), $._atom_end),
-      ),
+    _unresolved_atom: ($) => atom($, false),
+    _adjacent_atom: ($) => seq(atom($, true), $._atom_end),
     _unresolved_part: ($) =>
-      choice($._adjacent_word, ppAtom($, $._adjacent_literal)),
+      choice($._adjacent_word, ppAtom($, $._adjacent_atom)),
 
     // Left recursion keeps a long run together when its last name starts a label.
     _adjacent_parts: ($) =>
@@ -645,7 +640,9 @@ function preprocessingFallbackRules() {
         prec.dynamic(
           -preprocessingFallback,
           seq(
-            ppAtom($, $._unresolved_literal),
+            sourceAtom($, ppAtom($, $._unresolved_atom)),
+            $._before_unresolved_name,
+            repeat(ppAtom($, $._adjacent_atom)),
             $._adjacent_word,
             optional($._adjacent_parts),
           ),
@@ -656,11 +653,7 @@ function preprocessingFallbackRules() {
     _unresolved_prefix: ($) =>
       repeat1(seq(unresolvedOperand($), $._list_directives)),
     _unresolved_series: ($) =>
-      seq(
-        $._unresolved_prefix,
-        unresolvedOperand($),
-        optional($._list_directives),
-      ),
+      seq($._unresolved_prefix, optional(unresolvedOperand($))),
   };
 }
 
@@ -669,6 +662,14 @@ function numberRules() {
     seq(repeat(alias($._number_splice, $.line_splice)), part);
   const integer = ($, digits, end) =>
     choice(digits, seq($._integer_parts, end));
+  const constant = ($, whole, floating) =>
+    field(
+      "constant",
+      choice(
+        alias(whole, $.integer_constant),
+        alias(floating, $.floating_constant),
+      ),
+    );
   return {
     integer_constant: ($) => sourceAtom($, $._source_integer),
     _source_integer: ($) => integer($, $.integer_digits, $._number_end),
@@ -681,14 +682,8 @@ function numberRules() {
     floating_constant: ($) => sourceAtom($, $._source_float),
     _source_float: ($) => seq($._floating_parts, $._number_end),
     _pp_float: ($) => seq($._floating_parts, $._pp_number_end),
-    _pp_constant: ($) =>
-      field(
-        "constant",
-        choice(
-          alias($._pp_integer, $.integer_constant),
-          alias($._pp_float, $.floating_constant),
-        ),
-      ),
+    _source_constant: ($) => constant($, $._source_integer, $._source_float),
+    _pp_constant: ($) => constant($, $._pp_integer, $._pp_float),
     _integer_parts: ($) => {
       const suffix = following($, $.integer_suffix);
       return choice(
@@ -785,6 +780,9 @@ function binaryRules(preprocessing = false) {
 
 const fragmentTokens = ($) =>
   prec.dynamic(-extraTypeName, alias($._fragment, $.pp_tokens));
+const splitFallback = (rule) => prec.dynamic(-3 * preprocessingFallback, rule);
+const sectionFragment = ($, ...parts) =>
+  splitFallback(seq($._before_section, fragmentTokens($), ...parts));
 const declaratorTail = ($) =>
   seq(alias($._declarator_tail, $.pp_tokens), p($, ";"));
 
@@ -916,7 +914,10 @@ export default grammar({
     ]),
     [$._fragment_token, $._variable_name_direct, $._function_name_direct],
     [$._fragment, $._detached_part],
-    [$._fragment_number, $._unresolved_literal],
+    [$._fragment_number, $._unresolved_atom],
+    [$._fragment_token, $._unresolved_atom],
+    [$.integer_constant, $._source_constant],
+    [$.floating_constant, $._source_constant],
     ...[
       $.atomic_type_specifier,
       $._else_token,
@@ -1037,7 +1038,6 @@ export default grammar({
       $._named_value,
       $._unresolved_name,
     ],
-    [$._unresolved_number, $.primary_expression],
     [$.function_definition, $._unresolved_block_item],
     [$._postfix, $._unresolved_block_item],
     [$._name_sequence, $._unresolved_block_item],
@@ -1100,32 +1100,23 @@ export default grammar({
       choice(
         $.identifier,
         alias($._fragment_word, $.identifier),
-        $.other_preprocessing_token,
-        alias($._fragment_string, $.string_literal),
-        alias($._fragment_char, $.character_constant),
+        sourceAtom($, quotedOrOther($)),
         ...Object.values(punctuators)
           .filter((text) => !brackets.has(text) && text !== ";" && text !== ",")
           .map((text) => p($, text)),
       ),
     _fragment_number: ($) =>
-      choice(
-        alias($._unresolved_number, $.pp_number),
-        alias($._invalid_pp_number, $.pp_number),
-        $.pp_number,
-      ),
+      sourceAtom($, choice(...ppNumbers($, $._source_constant))),
     _fragment_string: ($) => {
       const content = alias($._fragment_content, $.string_content);
-      return sourceAtom(
-        $,
-        seq(
-          optional(literalPrefix($)),
-          quotedString($, repeat(stringPart($, content))),
-        ),
+      return seq(
+        optional(literalPrefix($)),
+        quotedString($, repeat(stringPart($, content))),
       );
     },
     _fragment_char: ($) => {
       const content = alias($._fragment_content, $.character_content);
-      return sourceAtom($, quotedCharacter($, characterBody($, content)));
+      return quotedCharacter($, characterBody($, content));
     },
     _fragment_content: ($) =>
       prec.right(repeat1(choice($._literal_text, $._invalid_token))),
@@ -1247,8 +1238,7 @@ export default grammar({
             ),
           ),
         ),
-        prec.dynamic(
-          -3 * preprocessingFallback,
+        splitFallback(
           seq(
             alias($._split_value, $.pp_tokens),
             choice(
@@ -1257,19 +1247,14 @@ export default grammar({
             ),
           ),
         ),
-        prec.dynamic(
-          -3 * preprocessingFallback,
-          seq(
-            $._before_section,
-            fragmentTokens($),
-            choice(
-              groupRef($, "bodies", "if_section"),
-              groupRef($, "external", "if_section"),
-            ),
+        sectionFragment(
+          $,
+          choice(
+            groupRef($, "bodies", "if_section"),
+            groupRef($, "external", "if_section"),
           ),
         ),
-        prec.dynamic(
-          -3 * preprocessingFallback,
+        splitFallback(
           choice(
             seq(
               groupRef($, "headers", "if_section"),
@@ -1327,7 +1312,9 @@ export default grammar({
     type_qualifier: ($) => typeQualifier($, $._kw__Atomic),
     _declarator_qualifier: ($) => typeQualifier($, $._atomic_qualifier),
     type_qualifier_list: ($) =>
-      repeat1(prec.dynamic(1, declaratorQualifier($))),
+      repeat1(
+        prec.dynamic(1, alias($._declarator_qualifier, $.type_qualifier)),
+      ),
     function_specifier: ($) => keywordChoice($, "inline", "_Noreturn"),
     alignment_specifier: ($) =>
       seq(
@@ -1367,18 +1354,8 @@ export default grammar({
           groupRef($, "member", "if_section"),
           optional(choice(p($, ";"), declaratorTail($))),
         ),
-        prec.dynamic(
-          -3 * preprocessingFallback,
-          seq(
-            $._before_section,
-            fragmentTokens($),
-            groupRef($, "member", "if_section"),
-          ),
-        ),
-        prec.dynamic(
-          -3 * preprocessingFallback,
-          seq(alias($._split_value, $.pp_tokens), p($, ";")),
-        ),
+        sectionFragment($, groupRef($, "member", "if_section")),
+        splitFallback(seq(alias($._split_value, $.pp_tokens), p($, ";"))),
       ),
     struct_declaration: ($) =>
       choice(
@@ -1654,17 +1631,12 @@ export default grammar({
           ),
         ),
         seq(groupRef($, "block", "if_section"), optional(declaratorTail($))),
-        prec.dynamic(
-          -3 * preprocessingFallback,
-          seq(
-            $._before_section,
-            fragmentTokens($),
-            alias($._detached_body, $.pp_tokens),
-            groupRef($, "block", "if_section"),
-          ),
+        sectionFragment(
+          $,
+          alias($._detached_body, $.pp_tokens),
+          groupRef($, "block", "if_section"),
         ),
-        prec.dynamic(
-          -3 * preprocessingFallback,
+        splitFallback(
           seq(
             groupRef($, "block", "if_section"),
             $._statement,
@@ -1754,10 +1726,7 @@ export default grammar({
         $.comma_expression,
         ownedSection($, "expression"),
         alias($._split_value, $.pp_tokens),
-        prec.dynamic(
-          -3 * preprocessingFallback,
-          alias($._split_only, $.pp_tokens),
-        ),
+        splitFallback(alias($._split_only, $.pp_tokens)),
       ),
     comma_expression: ($) => binary($._expression, p($, ","), $._assignment),
     _assignment: ($) => choice($._conditional, $.assignment_expression),
@@ -2044,12 +2013,10 @@ export default grammar({
     _pp_atom: ($) =>
       choice(
         prec(-1, $.header_name),
-        alias($._pp_constant, $.pp_number),
-        alias($._invalid_pp_number, $.pp_number),
+        ...ppNumbers($, $._pp_constant),
         alias($._defined, $.identifier),
         $.identifier,
         alias($._parameter_reference, $.identifier),
-        $.pp_number,
         $.character_constant,
         $.string_literal,
         $.other_preprocessing_token,
@@ -2109,8 +2076,13 @@ export default grammar({
     ...conditionalRules("expression", ($) => optional($._expression)),
     ...conditionalOperandRules("alignment_operand", "constant_expression"),
     ...conditionalOperandRules("sizeof_operand", "_expression"),
-    ...repeatedRules("old_declarations", ($) =>
-      alias($._old_declaration, $.declaration),
+    ...conditionalRules("old_declarations", ($) =>
+      repeat(
+        choice(
+          alias($._old_declaration, $.declaration),
+          groupRef($, "old_declarations", "if_section"),
+        ),
+      ),
     ),
     ...conditionalRules("block", ($) =>
       seq(

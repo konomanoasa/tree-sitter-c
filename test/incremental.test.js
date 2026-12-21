@@ -38,6 +38,19 @@ const histories = [
     ],
   },
   {
+    name: "an identifier completes a preprocessing run only on its side of a directive",
+    source: 'int a = 09 @ "\\q" X; int after;',
+    edits: [
+      { remove: " X", insert: "", hasError: true },
+      { remove: "09", insert: "X 09", hasError: false },
+      { remove: " @", insert: "\n#undef M\n@ Y", hasError: false },
+      { remove: "\n#undef M\n@ Y", insert: " @", hasError: false },
+      { remove: "X 09", insert: "09 X", hasError: false },
+      { remove: " X", insert: "\n#undef M\nX", hasError: true },
+      { remove: "\n#undef M\n", insert: "/**/", hasError: false },
+    ],
+  },
+  {
     name: "changing detached labels to if fragments leaves the next statement independent",
     source: "void f(){\n#if A\nL:\n#endif\nreturn;\n}",
     edits: [

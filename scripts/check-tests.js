@@ -154,6 +154,7 @@ for (const [file, users] of consumers)
 
 const steps = [];
 if (!extract) steps.push("npm run tree-sitter -- test-corpus --rebuild");
+steps.push("node-gyp build");
 steps.push(`node --test --test-concurrency=1 ${ordinary.sort().join(" ")}`);
 if (hasScanner) steps.push("node scripts/check-c.js --test");
 assert.equal(

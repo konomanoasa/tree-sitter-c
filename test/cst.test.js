@@ -252,7 +252,7 @@ test("a UTF-16 buffer boundary inside a character preserves one identifier", () 
 
 test("header delimiters and universal character names keep their source boundaries", () => {
   const root = createParser().parse(
-    '#include <sub/a.h>\n#include "a.h"\nint a\\u03C0b, a\\U000003C0b;',
+    '#include <sub/a.h>\n#include "a.h"\n#include <\\\na.\\\nh\\\n>\n#include "a.??/\nh"\nint a\\u03C0b, a\\U000003C0b;',
   ).rootNode;
   assert.equal(root.hasError, false);
   assert.deepEqual(
@@ -262,8 +262,63 @@ test("header delimiters and universal character names keep their source boundari
     [
       ["<", "sub/a.h", ">"],
       ['"', "a.h", '"'],
+      ["<", "\\\na.\\\nh\\\n", ">"],
+      ['"', "a.??/\nh", '"'],
       ["a", "\\u", "03C0", "b"],
       ["a", "\\U", "000003C0", "b"],
     ],
   );
+});
+
+test("a name with universal character names ends before a separate universal name or a trailing splice", () => {
+  const parser = createParser();
+  for (const { source, tokens } of [
+    {
+      source: "int a\\u03C0\\u3000b;",
+      tokens: [
+        ["identifier", "a\\u03C0"],
+        ["identifier", "b"],
+      ],
+    },
+    {
+      source: "int \\u03C0\\\n, a\\u03C0b\\\n;",
+      tokens: [
+        ["identifier", "\\u03C0"],
+        ["identifier", "a\\u03C0b"],
+      ],
+    },
+    {
+      source: "#define M a\\u03C0\\U00000040b\n",
+      tokens: [
+        ["identifier", "M"],
+        ["identifier", "a\\u03C0"],
+        ["other_preprocessing_token", "\\U00000040"],
+        ["identifier", "b"],
+      ],
+    },
+    {
+      source: "#define F(\\u03C0) #\\u03C0\\u3000\\u03C0\\\n\n",
+      tokens: [
+        ["identifier", "F"],
+        ["identifier", "\\u03C0"],
+        ["stringification", "#\\u03C0"],
+        ["identifier", "\\u03C0"],
+        ["identifier", "\\u03C0"],
+      ],
+    },
+  ]) {
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    assert.deepEqual(
+      root
+        .descendantsOfType([
+          "identifier",
+          "other_preprocessing_token",
+          "stringification",
+        ])
+        .map((node) => [node.type, node.text]),
+      tokens,
+      source,
+    );
+  }
 });

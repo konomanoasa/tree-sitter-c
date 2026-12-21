@@ -113,6 +113,22 @@ const cases = [
     scaling: true,
     insert: "y",
   },
+  {
+    name: "renaming the innermost name in nested parentheses that each hold an unresolved run",
+    input(depth) {
+      const prefix = `int a = ${"(1 + (b 1 ".repeat(depth)}`;
+      return {
+        source: `${prefix}x${"))".repeat(depth)};\nint after;\n`,
+        startIndex: prefix.length,
+        deleteCount: 1,
+        child: 0,
+        childCount: 2,
+      };
+    },
+    sizes: [64, 1024],
+    scaling: true,
+    insert: "y",
+  },
   ...[false, true].map((closed) => ({
     name: closed
       ? "removing the closing brace from a replacement group"
