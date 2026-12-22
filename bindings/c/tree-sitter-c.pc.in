@@ -1,0 +1,10 @@
+prefix=@PREFIX@
+libdir=@LIBDIR@
+includedir=@INCLUDEDIR@
+
+Name: tree-sitter-c
+Description: @DESCRIPTION@
+URL: @HOMEPAGE_URL@
+Version: @VERSION@
+Libs: -L${libdir} -ltree-sitter-c
+Cflags: -I${includedir}

@@ -148,7 +148,7 @@ typedef struct {
   char pending_character;
   NumberCursor *number;
   char *continuation;
-  bool preprocessing, fragment, raw_numbers;
+  bool preprocessing, fragment, raw_numbers, decode_failure;
   char name_prefix;
   uint32_t name_rest;
   int32_t after;
@@ -186,7 +186,11 @@ static int32_t source_character(Reader *r, bool mark_question) {
     c = raw(r);
     if (c == END) return END;
     advance(r);
-    if (c >= 0xd800 && c <= 0xdbff && raw(r) >= 0xdc00 && raw(r) <= 0xdfff) {
+    if (c >= 0xd800 && c <= 0xdfff) {
+      if (c > 0xdbff || raw(r) < 0xdc00 || raw(r) > 0xdfff) {
+        r->decode_failure = true;
+        return END;
+      }
       c = 0x10000 + ((c - 0xd800) << 10) + raw(r) - 0xdc00;
       advance(r);
     }
@@ -3243,7 +3247,8 @@ bool tree_sitter_c_external_scanner_scan(
       !pragma &&
       !next.context.pragmas;
   }
-  if (token == TOKEN_COUNT || !valid[token]) return false;
+  if (reader.decode_failure || token == TOKEN_COUNT || !valid[token])
+    return false;
   if (starts_directive(token)) next.section_free = 0;
   else if (next.section_free && probe_token_start) --next.section_free;
   if (token == TOK_MACRO_OPEN)

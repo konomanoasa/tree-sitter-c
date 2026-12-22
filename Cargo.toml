@@ -17,7 +17,7 @@ include = [
   "/src/*.h",
   "/src/node-types.json",
   "/src/tree_sitter/*.h",
-  "/test/bindings.test.rs",
+  "/test/rust/bindings.test.rs",
 ]
 
 [lib]
@@ -25,7 +25,7 @@ path = "bindings/rust/lib.rs"
 
 [[test]]
 name = "bindings"
-path = "test/bindings.test.rs"
+path = "test/rust/bindings.test.rs"
 
 [dependencies]
 tree-sitter-language = "=0.1.9"

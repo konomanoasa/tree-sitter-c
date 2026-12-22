@@ -2,6 +2,36 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createParser } from "./support/parser.js";
 
+test("isolated UTF-16 surrogates trigger recovery and split pairs stay intact", () => {
+  const parser = createParser();
+  for (const [before, after] of [
+    ['char *s = "a', 'b";'],
+    ["int c = '", "';"],
+    ["//a", "b\n"],
+    ["/*a", "b*/"],
+    ["#include <a", "b>\n"],
+    ["#define x a", "b\n"],
+  ]) {
+    for (const unit of ["\uD800", "\uDC00"]) {
+      assert.equal(
+        parser.parse(`${before}${unit}${after}`).rootNode.hasError,
+        true,
+      );
+    }
+    const source = `${before}😀${after}`;
+    const split = parser.parse(source, null, { bufferSize: before.length + 2 });
+    assert.equal(split.rootNode.hasError, false, source);
+    assert.equal(
+      split.rootNode.toString(),
+      parser.parse(source).rootNode.toString(),
+    );
+    assert.equal(
+      parser.parse(`${before}\uFFFD${after}`).rootNode.hasError,
+      false,
+    );
+  }
+});
+
 test("a null character outside literals and comments separates tokens like a space", () => {
   const parser = createParser();
   for (const source of [

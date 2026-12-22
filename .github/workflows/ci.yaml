@@ -12,9 +12,6 @@ jobs:
   parser:
     name: Test parsers (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    env:
-      CC: clang
-      CXX: clang++
     strategy:
       fail-fast: false
       matrix:
@@ -24,7 +21,34 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24.21.0
-      - uses: tree-sitter/setup-action/cli@v2
+      - name: Set up Clang on Linux and macOS
+        if: runner.os != 'Windows'
+        shell: sh
+        run: printf 'CC=clang\nCXX=clang++\n' >>"$GITHUB_ENV"
+      - uses: tree-sitter/setup-action@v2
+        with:
+          install-lib: ${{ runner.os != 'Windows' }}
+      - name: Set up the Tree-sitter C library on Windows
+        if: runner.os == 'Windows'
+        run: |
+          vcpkg install tree-sitter:x64-windows
+          $prefix = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows"
+          "TREE_SITTER_PREFIX=$prefix" >> $env:GITHUB_ENV
+          "$prefix\bin" >> $env:GITHUB_PATH
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        id: msys2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-clang
+      - name: Configure cgo on Windows
+        if: runner.os == 'Windows'
+        env:
+          GOENV: ${{ runner.temp }}\go.env
+          GO_CC: ${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin\clang.exe
+        run: |
+          go env -w "CC=$env:GO_CC"
+          "GOENV=$env:GOENV" >> $env:GITHUB_ENV
       - uses: astral-sh/setup-uv@v9.0.0
         with:
           version: "0.13.10"
@@ -39,7 +63,8 @@ jobs:
         shell: sh
         run: |
           brew install ts_query_ls
-          printf 'CFLAGS=-std=c17 -isysroot %s\n' "$(xcrun --sdk macosx --show-sdk-path)" >>"$GITHUB_ENV"
+          printf 'CFLAGS=-std=c17\nSDKROOT=%s\n' \
+            "$(xcrun --sdk macosx --show-sdk-path)" >>"$GITHUB_ENV"
       - run: npm ci
       - name: Set up Python environment
         run: uv sync --locked --no-editable
@@ -49,16 +74,25 @@ jobs:
         with:
           generate: false
           test-parser-cmd: npm test
+          test-go: true
+          go-version: stable
           test-rust: true
           rust-version: stable
+          test-swift: true
       - name: Test Python binding
         run: uv run --no-sync poe test
+      - name: Test C builds
+        run: npm exec --call "node --test test/c/build.test.js"
+      - name: Test Go builds
+        run: npm exec --call "node --test test/go/build.test.js"
       - name: Test Node.js builds
         run: npm exec --call "node --test test/node/build.test.js"
       - name: Test Python builds
         run: npm exec --call "node --test test/python/build.test.js"
       - name: Test Rust builds
         run: npm exec --call "node --test test/rust/build.test.js"
+      - name: Test Swift builds
+        run: npm exec --call "node --test test/swift/build.test.js"
       - name: Validate queries
         if: runner.os == 'macOS'
         shell: sh

@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { packNpmArchive, root, run, runNpm } from "../support/build.js";
+import { packNpmArchive, run, runNpm } from "../support/build.js";
 
 test("npm archives build installable Node.js bindings with their public API", () => {
   const temporaryRoot =
@@ -34,7 +34,7 @@ test("npm archives build installable Node.js bindings with their public API", ()
     );
     runNpm(["install", archive], directory);
     copyFileSync(
-      join(root, "test/bindings.test.js"),
+      join(import.meta.dirname, "bindings.test.js"),
       join(directory, "bindings.test.js"),
     );
     const output = run(

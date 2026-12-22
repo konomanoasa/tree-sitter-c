@@ -6,7 +6,7 @@ const root = resolve(import.meta.dirname, "..");
 const { name, scripts } = JSON.parse(
   readFileSync(resolve(root, "package.json"), "utf8"),
 );
-const { grammars } = JSON.parse(
+const { bindings, grammars } = JSON.parse(
   readFileSync(resolve(root, "tree-sitter.json"), "utf8"),
 );
 const languages = new Set(grammars.map((grammar) => grammar.name));
@@ -29,14 +29,18 @@ const hasScanner = grammars.some(({ path }) =>
 );
 const performance = files.has("performance.test.js");
 const required = [
-  "bindings.test.js",
-  "bindings.test.py",
-  "bindings.test.rs",
   "build.test.js",
+  "node/bindings.test.js",
   "node/build.test.js",
+  "python/bindings.test.py",
   "python/build.test.js",
+  "rust/bindings.test.rs",
   "rust/build.test.js",
 ];
+if (bindings.c) required.push("c/bindings.test.c", "c/build.test.js");
+if (bindings.go) required.push("go/bindings_test.go", "go/build.test.js");
+if (bindings.swift)
+  required.push("swift/bindings.test.swift", "swift/build.test.js");
 if (hasScanner) required.push("scanner.test.c");
 if (extract) required.push("parser.test.js");
 if (/(?:^|\/)tree-sitter-(?:bash|dash|sh)$/.test(name)) {
@@ -143,7 +147,7 @@ for (const file of files) {
   }
   modules.set(file, imports);
   if (file.startsWith("support/")) consumers.set(file, new Set());
-  else if (!file.includes("/") && file !== "performance.test.js")
+  else if (file !== "performance.test.js" && !file.endsWith("/build.test.js"))
     ordinary.push(`test/${file}`);
 }
 for (const file of modules.keys()) {

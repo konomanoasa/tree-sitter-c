@@ -16,7 +16,15 @@ import { root, tokenName } from "./tree-sitter.js";
 const warnings = ["-Wall", "-Wextra", "-Werror", "-pedantic"];
 const scanner = "src/scanner.c";
 const contract = "test/scanner.test.c";
-const sources = [scanner, contract];
+const binding = "test/c/bindings.test.c";
+const sources = [
+  "bindings/c/tree_sitter/tree-sitter-c.h",
+  "bindings/go/scanner.c",
+  "bindings/swift/c.h",
+  scanner,
+  binding,
+  contract,
+];
 const commandTimeoutMs = 60_000;
 const diagnosticTimeoutMs = 180_000;
 const commandOutputLimitBytes = 64 * 1024 * 1024;
@@ -206,10 +214,25 @@ function main(args) {
   const directory = mkdtempSync(join(tmpdir(), "c-scanner-"));
   try {
     if (!mode) {
-      for (const source of sources)
+      for (const source of sources) {
+        const env = { ...process.env };
+        if (source === binding) {
+          const include = run(
+            "pkg-config",
+            ["--variable=includedir", "tree-sitter"],
+            {
+              stdio: "pipe",
+            },
+          ).stdout.trim();
+          env.CPATH = [join(root, "bindings/c"), include, env.CPATH]
+            .filter(Boolean)
+            .join(delimiter);
+        }
         run(clangd, ["--log=error", "--tweaks=", `--check=${source}`], {
+          env,
           timeout: diagnosticTimeoutMs,
         });
+      }
       checkAllocatorSymbols(clang, directory);
       run(clangFormat, ["--dry-run", "--Werror", ...sources]);
       return;

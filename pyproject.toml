@@ -45,12 +45,12 @@ executor.type = "simple"
 [tool.poe.tasks]
 build = "uv build --no-sources"
 check = [
-    { cmd = "ruff check setup.py bindings/python test/bindings.test.py" },
-    { cmd = "ty check setup.py bindings/python test/bindings.test.py" },
-    { cmd = "ruff format --check setup.py bindings/python test/bindings.test.py" },
+    { cmd = "ruff check setup.py bindings/python test/python/bindings.test.py" },
+    { cmd = "ty check setup.py bindings/python test/python/bindings.test.py" },
+    { cmd = "ruff format --check setup.py bindings/python test/python/bindings.test.py" },
 ]
-format = "ruff format setup.py bindings/python test/bindings.test.py"
-test = "python test/bindings.test.py"
+format = "ruff format setup.py bindings/python test/python/bindings.test.py"
+test = "python test/python/bindings.test.py"
 
 [tool.ruff]
 indent-width = 4

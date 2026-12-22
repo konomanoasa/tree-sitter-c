@@ -45,12 +45,12 @@ test("npm metadata matches the grammar, lockfile and license", {
     ),
   );
   assert.deepEqual(configuration.bindings, {
-    c: false,
-    go: false,
+    c: true,
+    go: true,
     node: true,
     python: true,
     rust: true,
-    swift: false,
+    swift: true,
   });
 });
 
