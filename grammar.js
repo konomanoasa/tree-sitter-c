@@ -33,18 +33,25 @@ const delimiters = [
   ["{", "}"],
 ];
 const brackets = new Set(delimiters.flat());
+const openers = new Set(delimiters.map(([open]) => open));
+const expressionKeywords = ["sizeof", "_Alignof", "_Generic"];
+const incrementOperators = ["++", "--"];
 const punctuationNames = new Map(
   Object.entries(punctuators).map(([name, text]) => [text, name]),
 );
 const punctuator = ($, text) =>
   alias($[`_p_${punctuationNames.get(text)}`], text);
+const parenToken = ($) =>
+  choice(punctuator($, "("), alias($._identifier_list_open, "("));
+const openParen = ($, token) => seq(alias(token, "("), $._atom_end);
 const p = ($, text) => {
-  const token = punctuator($, text);
-  return text === "("
-    ? choice(token, alias($._identifier_list_open, "("))
-    : token;
+  const token = text === "(" ? parenToken($) : punctuator($, text);
+  return openers.has(text) ? seq(token, $._atom_end) : token;
 };
-const kw = ($, text) => alias($[`_kw_${text}`], text);
+const kw = ($, text) => {
+  const token = alias($[`_kw_${text}`], text);
+  return expressionKeywords.includes(text) ? seq(token, $._atom_end) : token;
+};
 const pp = ($, text) => alias($[`_pp_${text}`], text);
 const branchHash = ($) => alias($._branch_hash, "#");
 const separated = (item, separator) => seq(item, repeat(seq(separator, item)));
@@ -83,10 +90,13 @@ function sectionBody($, context) {
   );
 }
 
-function conditionalRules(context, branch) {
+function conditionalRules(context, branch, braced = false) {
   return {
     [`_${context}_if_section`]: ($) =>
-      seq($._structural_start, sectionBody($, context)),
+      seq(
+        braced ? $._braced_list_start : $._structural_start,
+        sectionBody($, context),
+      ),
     ...branchRules(context, branch),
   };
 }
@@ -107,7 +117,6 @@ function branchRules(context, branch) {
   };
 }
 
-// The penalty favors the outermost owner of each group.
 const ownedSection = ($, context) =>
   prec.dynamic(-1, groupRef($, context, "if_section"));
 const decisive = 100;
@@ -216,7 +225,7 @@ function listGrammar(
   name,
   { node, item, root = node, braced = false, variadic = false },
 ) {
-  const group = ($) => groupRef($, name, "if_section");
+  const group = ($) => ownedSection($, name);
   const span = `_${name}_span`;
   const elements = `_${name}_entries`;
   const directives = ($) => (braced ? [$._list_directives] : []);
@@ -225,7 +234,12 @@ function listGrammar(
   const run = ($) => seq(...leadingDirectives($), items($));
   const leadingComma = ($) => seq(...leadingDirectives($), p($, ","));
   const ellipsis = ($) =>
-    seq(p($, "..."), optional($._ellipsis_trivia_end), repeat(group($)));
+    seq(
+      p($, "..."),
+      $._atom_end,
+      optional($._ellipsis_trivia_end),
+      repeat(group($)),
+    );
   const variadicParameters = ($) =>
     seq(
       choice(
@@ -248,24 +262,27 @@ function listGrammar(
         group($),
       ),
     [root]: ($) => choice($[elements], $[span]),
-    ...conditionalRules(name, ($) =>
-      optional(
-        choice(
-          seq(leadingComma($), ...leadingDirectives($)),
-          ...directives($),
-          splitFallback(fragmentTokens($)),
-          seq(
-            optional(leadingComma($)),
-            choice(
-              seq(
-                root === node ? $[node] : alias($[root], $[node]),
-                optional(p($, ",")),
+    ...conditionalRules(
+      name,
+      ($) =>
+        optional(
+          choice(
+            seq(leadingComma($), ...leadingDirectives($)),
+            ...directives($),
+            seq(...leadingDirectives($), splitFallback(fragmentTokens($))),
+            seq(
+              optional(leadingComma($)),
+              choice(
+                seq(
+                  root === node ? $[node] : alias($[root], $[node]),
+                  optional(p($, ",")),
+                ),
+                ...(variadic ? [variadicParameters($), ellipsis($)] : []),
               ),
-              ...(variadic ? [variadicParameters($), ellipsis($)] : []),
             ),
           ),
         ),
-      ),
+      braced,
     ),
   };
   if (variadic)
@@ -370,9 +387,13 @@ const initDeclarator = ($, name) =>
   );
 const parens = ($, item) => seq(p($, "("), item, p($, ")"));
 const parenthesizedType = ($) =>
-  seq(alias($._type_open, "("), field("type", typeName($)), p($, ")"));
+  seq(openParen($, $._type_open), field("type", typeName($)), p($, ")"));
 const sharedParens = ($, item) =>
-  seq(alias($._shared_open, "("), item, p($, ")"));
+  seq(
+    choice(alias($._shared_open, "("), openParen($, $._shared_fragment_open)),
+    item,
+    p($, ")"),
+  );
 
 function typeDependentRules() {
   const castOperator = ($) => field("operator", oneOf($, ["+", "-", "*", "&"]));
@@ -465,7 +486,7 @@ function typeDependentRules() {
       seq(
         repeat(sharedParens($, $.type_or_expression)),
         sharedParens($, $.type_or_expression),
-        repeat(field("operator", oneOf($, ["++", "--"]))),
+        repeat(field("operator", oneOf($, incrementOperators))),
       ),
     _cast_heads: ($) =>
       choice(
@@ -500,7 +521,7 @@ function typeDependentRules() {
       choice(
         prec(
           1,
-          seq(alias($._identifier_list_open, "("), $.identifier, p($, ")")),
+          seq(openParen($, $._identifier_list_open), $.identifier, p($, ")")),
         ),
         parens($, seq($.identifier, $._parameter_suffixes)),
       ),
@@ -539,6 +560,8 @@ const stringPart = ($, content) =>
 
 const sourceAtom = ($, atom) =>
   seq(atom, choice($._atom_end, $._after_directive));
+const sourceIdentifier = ($, name) =>
+  seq(sourceAtom($, name), optional($._before_pragma));
 const unresolvedOperand = ($) => alias($._unresolved_operand, $.pp_tokens);
 const conditionalValue = ($, name, value) =>
   choice(
@@ -556,6 +579,10 @@ const unresolvedItem = ($) => {
 };
 
 const ppAtom = ($, rule) => alias(rule, $.preprocessing_token);
+const fragmentOperator = ($, token = $._fragment_operator) =>
+  seq(ppAtom($, token), $._atom_end);
+const fragmentGroup = ($, open, close) =>
+  seq(open, $._atom_end, repeat($._detached_part), p($, close));
 const ppNumbers = ($, constant) => [
   alias(constant, $.pp_number),
   alias($._invalid_pp_number, $.pp_number),
@@ -579,8 +606,6 @@ const groupedName = ($, name, group) =>
     alias(group, $.pp_group),
   );
 
-// Keep the C reading when it is complete. Otherwise favor one run over
-// a shorter prefix followed by another item or an expression statement.
 const unresolvedOrSingle = ($, single) =>
   choice(
     $._unresolved_sequence,
@@ -601,10 +626,11 @@ function preprocessingFallbackRules() {
       groupedName($, $._unresolved_name, $._external_pp_group),
     _external_pp_group: ($) => ppParens($, $._external_pp_start),
 
-    _unresolved_name: ($) => $.identifier,
+    _pp_identifier: ($) => $._source_identifier,
+    _unresolved_name: ($) =>
+      sourceIdentifier($, alias($._pp_identifier, $.identifier)),
     _unresolved_word: ($) =>
       prec.right(choice(ppAtom($, $._unresolved_name), $._external_pp_tokens)),
-    // Only the first token of a run may carry the marker after a directive.
     _adjacent_name: ($) =>
       seq(
         alias($._source_identifier, $.identifier),
@@ -626,7 +652,6 @@ function preprocessingFallbackRules() {
     _unresolved_part: ($) =>
       choice($._adjacent_word, ppAtom($, $._adjacent_atom)),
 
-    // Left recursion keeps a long run together when its last name starts a label.
     _adjacent_parts: ($) =>
       seq(optional($._adjacent_parts), $._unresolved_part),
     _name_sequence: ($) =>
@@ -723,6 +748,7 @@ function numberRules() {
   };
 }
 function arraySuffix($, abstract) {
+  const star = seq(p($, "*"), $._atom_end);
   return seq(
     p($, "["),
     choice(
@@ -732,7 +758,7 @@ function arraySuffix($, abstract) {
       ),
       seq(kw($, "static"), optional($.type_qualifier_list), $._assignment),
       seq($.type_qualifier_list, kw($, "static"), $._assignment),
-      abstract ? p($, "*") : seq(optional($.type_qualifier_list), p($, "*")),
+      abstract ? star : seq(optional($.type_qualifier_list), star),
     ),
     p($, "]"),
   );
@@ -779,12 +805,48 @@ function binaryRules(preprocessing = false) {
 }
 
 const fragmentTokens = ($) =>
-  prec.dynamic(-extraTypeName, alias($._fragment, $.pp_tokens));
+  prec.dynamic(-extraTypeName, alias($._item_fragment, $.pp_tokens));
 const splitFallback = (rule) => prec.dynamic(-3 * preprocessingFallback, rule);
-const sectionFragment = ($, ...parts) =>
-  splitFallback(seq($._before_section, fragmentTokens($), ...parts));
-const declaratorTail = ($) =>
-  seq(alias($._declarator_tail, $.pp_tokens), p($, ";"));
+const groupedFragment = ($, group) =>
+  seq(optional($._fragment), repeat1(seq(group, optional($._fragment))));
+const detachedBody = ($) =>
+  seq(alias($._detached_body, $.pp_tokens), optional(p($, ";")));
+
+function itemTail($, context) {
+  if (context === "block") return $._terminated_fragment;
+  return choice(
+    $._terminated_fragment,
+    p($, ";"),
+    ...(context === "external" ? [detachedBody($)] : []),
+  );
+}
+
+const itemSection = ($, context) => {
+  const start = seq($._before_section, fragmentTokens($));
+  const head =
+    context === "block"
+      ? choice(start, seq(alias($._do_fragment, $.pp_tokens), $._body))
+      : start;
+  return seq(
+    optional(splitFallback(head)),
+    groupRef($, context, "if_section"),
+    optional(itemTail($, context)),
+  );
+};
+
+const itemBranches = (context, item) =>
+  conditionalRules(context, ($) => {
+    const tail = itemTail($, context);
+    return seq(
+      optional(
+        context === "block"
+          ? choice(alias($._else_fragment, $.pp_tokens), tail)
+          : tail,
+      ),
+      repeat($[item]),
+      optional(fragmentTokens($)),
+    );
+  });
 
 function statementRules(open) {
   const name = (base) => (open ? `_open_${base}` : base);
@@ -878,42 +940,71 @@ export default grammar({
   conflicts: ($) => [
     [$._adjacent_name],
     [$.identifier],
+    [$._unresolved_name],
+    [$.identifier, $._pp_identifier],
+    [$._fragment_operand, $._external_pp_tokens],
+    [$._fragment_operand, $._unresolved_word],
+    [$._fragment_operand, $._external_pp_tokens, $._unresolved_word],
+    [$._fragment_brace, $.compound_statement],
+    [$._fragment_brace, $._braced_initializer],
+    [$._fragment_bracket, $.designator],
+    [$._fragment_increment, $.unary_expression],
+    ...[
+      $.primary_expression,
+      $._cast_head,
+      $._member_direct_declarator,
+      $._parameter_direct_declarator,
+      $._type_definition_direct_declarator,
+    ].map((rule) => [$._fragment_open, rule]),
+    [$._fragment_open, $.cast_expression, $.postfix_expression],
+    [
+      $._fragment_open,
+      $._derived_direct,
+      $._variable_name_direct,
+      $._function_name_direct,
+    ],
+    [$._fragment_word, $._do_while, $._do_token],
+    [$._do_while, $._do_token],
+    [$._member_item],
+    [$._old_declaration_item],
+    [$._fragment],
+    [$._fragment, $._open_fragment],
+    [$._fragment, $._closed_fragment],
+    [$._fragment_return, $._jump],
+    [$._item_piece],
+    [$._item_piece, $._split_parts],
+    [$._item_piece, $._split_value],
+    [$._item_tail, $._split_value, $._external_item],
+    [$._item_tail, $._split_parts, $._external_if_group],
+    ...[
+      $._fragment,
+      $._fragment_run,
+      $._external_item,
+      $._external_if_group,
+      $._external_elif_group,
+      $._external_else_group,
+      $._split_parts,
+      $._split_value,
+    ].map((rule) => [$._item_tail, rule]),
+    [$._fragment_run, $._split_end],
+    [$._fragment, $._split_end],
     ...[
       $._parameters_else_group,
       $._parameters_elif_group,
       $._parameters_if_group,
       $.struct_declarator,
-      $.enumerator,
-      $._variable_name_direct,
       $.pointer,
       $.designator,
       $.unary_expression,
-      $._unresolved_name,
-    ].map((rule) => [$._fragment_token, rule]),
+      $.generic_selection,
+      $._split_end,
+    ].map((rule) => [$._fragment_operator, rule]),
     ...[
-      $._initializer_if_group,
-      $._statement_if_group,
-      $._block_if_group,
-      $._member_if_group,
       $._external_if_group,
       $._associations_if_group,
       $._arguments_if_group,
-      $._initializers_if_group,
+      $._split_only,
     ].map((rule) => [$._split_parts, rule]),
-    ...[
-      $._member_direct_declarator,
-      $._parameter_direct_declarator,
-      $._function_name_direct,
-      $._type_definition_direct_declarator,
-      $.typedef_name,
-      $._label,
-      $._named_value,
-    ].flatMap((rule) => [
-      [$._fragment_token, rule],
-      [$._fragment_token, rule, $._unresolved_name],
-    ]),
-    [$._fragment_token, $._variable_name_direct, $._function_name_direct],
-    [$._fragment, $._detached_part],
     [$._fragment_number, $._unresolved_atom],
     [$._fragment_token, $._unresolved_atom],
     [$.integer_constant, $._source_constant],
@@ -921,11 +1012,11 @@ export default grammar({
     ...[
       $.atomic_type_specifier,
       $._else_token,
-      $.generic_selection,
+      $._fragment_tag,
+      $._fragment_return,
       $._static_assertion,
       $.alignment_specifier,
       $.generic_association,
-      $.unary_expression,
       $._if_header_c,
       $._jump,
       $._iteration_header,
@@ -942,8 +1033,15 @@ export default grammar({
     [$._fragment_string, $._source_string],
     [$._fragment_char, $._character_body],
     [$._fragment_content, $.character_content],
-    [$._fragment_separator, $._split_parts],
+    [$._fragment_word, $._fragment_return, $._jump],
+    ...[$.struct_or_union_specifier, $.enum_specifier].flatMap((rule) => [
+      [$._fragment_tag, rule],
+      [$._fragment_word, $._fragment_tag, rule],
+    ]),
+    [$._item_fragment],
+    [$._split_value, $._split_parts],
     ...Object.values(lists).flatMap((list) => list.conflicts($)),
+    [$._split_if_section, $._braced_list_start],
     ...[
       $._member_if_group,
       $._assignment_if_group,
@@ -951,11 +1049,9 @@ export default grammar({
       $._type_if_group,
       $._external_if_group,
       $._arguments_if_group,
-      $._initializers_if_group,
       $._initializer_if_group,
       $._expression_if_group,
     ].map((rule) => [$._split_if_group, rule]),
-    [$._split_if_group, $._detached_if_group, $._constant_if_group],
     [$._type_if_group, $._sizeof_operand_if_group],
     [$._expression, $._type_if_group, $._sizeof_operand_if_group],
     [
@@ -974,11 +1070,6 @@ export default grammar({
       $._constant_if_group,
       $._alignment_operand_if_group,
     ],
-    [$._split_if_group, $._detached_if_group, $._expression_if_group],
-    [$._external_if_group, $._bodies_if_group],
-    [$._fragment_token, $.typedef_name, $._named_value],
-    [$._fragment_token, $.typedef_name, $._named_value, $._unresolved_name],
-    [$._label, $._unresolved_name],
     [$._expression],
     [$._block_item],
     [$._expression, $._sizeof_operand_else_group],
@@ -988,57 +1079,16 @@ export default grammar({
     [$.constant_expression, $._alignment_operand_else_group],
     [$.constant_expression, $._alignment_operand_elif_group],
     [$.constant_expression, $._alignment_operand_if_group],
-    [$._fragment_token, $.type_or_expression, $.typedef_name, $._named_value],
-    [
-      $._fragment_token,
-      $.type_or_expression,
-      $.typedef_name,
-      $._named_value,
-      $._unresolved_name,
-    ],
-    [$._fragment],
     [$._split_if_group, $._statement_if_group, $._expression_if_group],
     [$._split_value],
     [$._body, $.selection_statement, $._open_selection_statement],
     [$._split_if_group, $._expression_if_group, $._block_if_group],
-    [
-      $._fragment_token,
-      $.declaration_or_expression,
-      $.typedef_name,
-      $._named_value,
-      $._unresolved_name,
-    ],
     [$._fragment_word, $.selection_statement, $._open_selection_statement],
     [$._external_item],
     [$.specifier_qualifier_list, $._specifier_qualifiers_1],
     [$._unresolved_sequence],
     [$._adjacent_parts, $._unresolved_sequence],
     [$._adjacent_parts, $._name_sequence],
-    [$.typedef_name, $._unresolved_name],
-    [$._member_direct_declarator, $._unresolved_name],
-    [$._nested_name_group, $.typedef_name, $._unresolved_name],
-    [
-      $._parameter_declarator_group,
-      $.typedef_name,
-      $._parameter_direct_declarator,
-      $._unresolved_name,
-    ],
-    [$._parameter_direct_declarator, $._unresolved_name],
-    [$.typedef_name, $._parameter_direct_declarator, $._unresolved_name],
-    [$._type_definition_direct_declarator, $._unresolved_name],
-    [$.typedef_name, $._type_definition_direct_declarator, $._unresolved_name],
-    [$.typedef_name, $._variable_name_direct, $._unresolved_name],
-    [$._function_name_direct, $._unresolved_name],
-    [$.typedef_name, $._function_name_direct, $._unresolved_name],
-    [$._named_value, $._unresolved_name],
-    [$.type_or_expression, $.typedef_name, $._named_value, $._unresolved_name],
-    [
-      $.declaration_or_expression,
-      $.typedef_name,
-      $._named_value,
-      $._unresolved_name,
-    ],
-    [$.function_definition, $._unresolved_block_item],
     [$._postfix, $._unresolved_block_item],
     [$._name_sequence, $._unresolved_block_item],
     [$.enumerator, $._postfix],
@@ -1064,8 +1114,8 @@ export default grammar({
       $.typedef_name,
       $._type_definition_direct_declarator,
       $._function_name_direct,
-      $._unresolved_name,
     ],
+    [$.typedef_name, $._function_name_direct],
     [$.typedef_name, $._variable_name_direct],
     [$._variable_name_direct, $._function_name_direct],
     [$._old_parameters, $._identifiers],
@@ -1089,21 +1139,35 @@ export default grammar({
 
   rules: {
     translation_unit: ($) => repeat($._external_item),
-    // These tokens use the source scanner outside directive bodies.
     _fragment_word: ($) =>
       choice(
         ...keywords
-          .filter((word) => word !== "_Pragma")
-          .map((word) => $[`_kw_${word}`]),
+          .filter(
+            (word) => word !== "_Pragma" && !expressionKeywords.includes(word),
+          )
+          .map((word) => alias($[`_kw_${word}`], $.identifier)),
       ),
     _fragment_token: ($) =>
       choice(
-        $.identifier,
-        alias($._fragment_word, $.identifier),
         sourceAtom($, quotedOrOther($)),
-        ...Object.values(punctuators)
-          .filter((text) => !brackets.has(text) && text !== ";" && text !== ",")
-          .map((text) => p($, text)),
+        seq($._fragment_increment, $._atom_end),
+      ),
+    _fragment_increment: ($) => oneOf($, incrementOperators),
+    _fragment_operator: ($) =>
+      choice(
+        ...expressionKeywords.map((word) =>
+          alias($[`_kw_${word}`], $.identifier),
+        ),
+        oneOf(
+          $,
+          Object.values(punctuators).filter(
+            (text) =>
+              !brackets.has(text) &&
+              text !== ";" &&
+              text !== "," &&
+              !incrementOperators.includes(text),
+          ),
+        ),
       ),
     _fragment_number: ($) =>
       sourceAtom($, choice(...ppNumbers($, $._source_constant))),
@@ -1120,40 +1184,126 @@ export default grammar({
     },
     _fragment_content: ($) =>
       prec.right(repeat1(choice($._literal_text, $._invalid_token))),
+    _fragment_open: ($) =>
+      choice(
+        parenToken($),
+        alias($._atomic_open, "("),
+        alias($._type_open, "("),
+        alias($._shared_fragment_open, "("),
+      ),
+    _fragment_bracket: ($) => punctuator($, "["),
+    _fragment_brace: ($) => punctuator($, "{"),
     _fragment_group: ($) =>
       choice(
-        seq(
-          choice(p($, "("), alias($._atomic_open, "(")),
-          repeat($._detached_part),
-          p($, ")"),
-        ),
-        seq(p($, "["), repeat($._detached_part), p($, "]")),
+        fragmentGroup($, $._fragment_open, ")"),
+        fragmentGroup($, $._fragment_bracket, "]"),
       ),
-    _declarator_tail: ($) => repeat1(seq(ppAtom($, $._p_comma), $._fragment)),
     _fragment_separator: ($) => oneOf($, [";", ","]),
-    _fragment_part: ($) =>
+    _fragment_operand: ($) =>
       choice(
+        ppAtom($, $._unresolved_name),
         ppAtom($, $._fragment_token),
         seq(alias($._fragment_group, $.pp_group), $._atom_end),
       ),
-    // Adjacent numbers still need a separator within the same branch.
-    _fragment: ($) => {
+    _fragment: ($) =>
+      choice(
+        $._fragment_run,
+        seq(ppAtom($, $._fragment_word), optional($._fragment)),
+      ),
+    _fragment_run: ($) => choice($._closed_fragment, $._open_fragment),
+    _open_fragment: ($) => seq(optional($._fragment_run), fragmentOperator($)),
+    _closed_fragment: ($) => {
       const number = ppAtom($, $._fragment_number);
-      const part = choice($._fragment_part, ppAtom($, $._pp_pragma_name));
-      return seq(
-        choice(number, seq($._fragment_part, optional(number))),
-        repeat(seq(part, optional(number))),
+      return choice(
+        seq(optional($._open_fragment), number),
+        seq(optional($._fragment_run), $._fragment_operand, optional(number)),
+        seq(
+          $._fragment_run,
+          choice(ppAtom($, $._fragment_word), ppAtom($, $._pp_pragma_name)),
+          optional(number),
+        ),
       );
     },
+    _terminated_fragment: ($) =>
+      prec.dynamic(
+        -preprocessingFallback - extraTypeName,
+        seq(alias($._item_tail, $.pp_tokens), p($, ";")),
+      ),
+    _item_tail: ($) => {
+      const comma = ppAtom($, $._p_comma);
+      const group = choice(
+        $._detached_body,
+        groupRef($, "split", "if_section"),
+      );
+      const end = choice(
+        $._closed_fragment,
+        seq(
+          choice($._detached_body, seq($._fragment_run, group)),
+          repeat(seq(optional($._fragment_run), group)),
+          optional($._closed_fragment),
+        ),
+      );
+      return seq(optional(comma), separated(end, comma));
+    },
+    _item_fragment: ($) => {
+      const comma = ppAtom($, $._p_comma);
+      return seq(separated($._item_piece, comma), optional(comma));
+    },
+    _item_piece: ($) =>
+      choice(
+        $._fragment,
+        seq(ppAtom($, $._fragment_return), $._before_section, $._fragment),
+        seq(
+          choice(
+            seq($._fragment, fragmentOperator($, $._fragment_assign)),
+            seq(ppAtom($, $._fragment_return), optional($._before_section)),
+          ),
+          groupedFragment($, $._detached_body),
+        ),
+        seq(
+          optional($._fragment),
+          ppAtom($, $._fragment_tag),
+          optional(ppAtom($, $._unresolved_name)),
+          $._detached_body,
+          optional($._fragment),
+        ),
+      ),
+    _fragment_assign: ($) => p($, "="),
+    _fragment_return: ($) => alias($._kw_return, $.identifier),
+    _fragment_tag: ($) =>
+      choice(
+        alias($._kw_struct, $.identifier),
+        alias($._kw_union, $.identifier),
+        alias($._kw_enum, $.identifier),
+      ),
+    _split_end: ($) =>
+      choice(
+        $._closed_fragment,
+        seq(ppAtom($, $._fragment_word), optional($._split_end)),
+        seq(optional($._fragment_run), fragmentOperator($, $._p_star)),
+      ),
     _split_value: ($) => {
+      const braced = groupedFragment(
+        $,
+        prec.dynamic(-decisive, $._detached_body),
+      );
+      const fragment = choice($._fragment, braced);
+      const end = choice($._split_end, braced);
       const section = groupRef($, "split", "if_section");
-      const tail = seq(section, optional($._fragment));
+      const start = choice(
+        seq($._before_section, fragment),
+        seq(section, optional(fragment)),
+      );
       return prec.dynamic(
         -2 * preprocessingFallback,
         choice(
-          seq($._before_section, $._fragment, repeat1(tail)),
-          seq(section, $._fragment, repeat(tail)),
-          seq(section, repeat1(tail)),
+          seq(
+            start,
+            repeat(seq(section, optional(fragment))),
+            section,
+            optional(end),
+          ),
+          seq(section, end),
         ),
       );
     },
@@ -1161,10 +1311,12 @@ export default grammar({
       optional(alias($._split_parts, $.pp_tokens)),
     ),
     _split_parts: ($) => {
-      const nested = groupRef($, "split", "if_section");
       const run = choice(
         $._fragment,
-        seq(optional($._fragment), repeat1(seq(nested, optional($._fragment)))),
+        groupedFragment(
+          $,
+          choice(groupRef($, "split", "if_section"), $._detached_body),
+        ),
       );
       const comma = ppAtom($, $._p_comma);
       return choice(
@@ -1175,9 +1327,11 @@ export default grammar({
     _detached_body: ($) => alias($._fragment_braces, $.pp_group),
     _detached_part: ($) =>
       choice(
-        alias($._fragment_braces, $.pp_group),
+        $._detached_body,
         groupRef($, "detached", "if_section"),
-        $._fragment_part,
+        $._fragment_operand,
+        ppAtom($, $._fragment_word),
+        fragmentOperator($),
         ppAtom($, $._fragment_number),
         ppAtom($, $._fragment_separator),
         ppAtom($, $._pp_pragma_name),
@@ -1186,11 +1340,9 @@ export default grammar({
       optional(alias($._detached_parts, $.pp_tokens)),
     ),
     _detached_parts: ($) => repeat1($._detached_part),
-    _fragment_braces: ($) =>
-      seq(p($, "{"), repeat($._detached_part), p($, "}")),
+    _fragment_braces: ($) => fragmentGroup($, $._fragment_brace, "}"),
 
-    identifier: ($) =>
-      seq(sourceAtom($, $._source_identifier), optional($._before_pragma)),
+    identifier: ($) => sourceIdentifier($, $._source_identifier),
     _escaped_name: ($) => nameParts($, $._identifier_head, $._identifier_ucn),
     _source_identifier: ($) =>
       choice($._identifier, seq($._escaped_name, $._name_end)),
@@ -1228,30 +1380,11 @@ export default grammar({
           optional($._before_section),
           choice($.external_declaration, unresolvedItem($)),
         ),
-        seq(
-          groupRef($, "external", "if_section"),
-          optional(
-            choice(
-              seq(alias($._detached_body, $.pp_tokens), optional(p($, ";"))),
-              p($, ";"),
-              declaratorTail($),
-            ),
-          ),
-        ),
+        itemSection($, "external"),
         splitFallback(
           seq(
             alias($._split_value, $.pp_tokens),
-            choice(
-              p($, ";"),
-              seq(alias($._detached_body, $.pp_tokens), optional(p($, ";"))),
-            ),
-          ),
-        ),
-        sectionFragment(
-          $,
-          choice(
-            groupRef($, "bodies", "if_section"),
-            groupRef($, "external", "if_section"),
+            choice(p($, ";"), detachedBody($)),
           ),
         ),
         splitFallback(
@@ -1320,7 +1453,7 @@ export default grammar({
       seq(
         kw($, "_Alignas"),
         choice(
-          seq(alias($._type_open, "("), typeName($), p($, ")")),
+          seq(openParen($, $._type_open), typeName($), p($, ")")),
           parens($, $.constant_expression),
           sharedParens(
             $,
@@ -1332,7 +1465,12 @@ export default grammar({
         ),
       ),
     atomic_type_specifier: ($) =>
-      seq(kw($, "_Atomic"), alias($._atomic_open, "("), typeName($), p($, ")")),
+      seq(
+        kw($, "_Atomic"),
+        openParen($, $._atomic_open),
+        typeName($),
+        p($, ")"),
+      ),
     struct_or_union_specifier: ($) =>
       taggedSpecifier(
         $,
@@ -1341,6 +1479,7 @@ export default grammar({
         $.struct_declaration_list,
         p($, "}"),
       ),
+    _braced_list_start: ($) => $._structural_start,
     _list_directives: ($) => repeat1(listDirective($)),
     struct_declaration_list: ($) =>
       repeat1(choice($._member_item, listDirective($))),
@@ -1350,11 +1489,7 @@ export default grammar({
           optional($._before_section),
           choice($.struct_declaration, unresolvedItem($)),
         ),
-        seq(
-          groupRef($, "member", "if_section"),
-          optional(choice(p($, ";"), declaratorTail($))),
-        ),
-        sectionFragment($, groupRef($, "member", "if_section")),
+        itemSection($, "member"),
         splitFallback(seq(alias($._split_value, $.pp_tokens), p($, ";"))),
       ),
     struct_declaration: ($) =>
@@ -1372,6 +1507,7 @@ export default grammar({
         seq(
           optional(roleNode($, "member", "declarator")),
           p($, ":"),
+          $._atom_end,
           field("width", $.constant_expression),
         ),
       ),
@@ -1412,7 +1548,12 @@ export default grammar({
     ),
     declarator: ($) => seq(optional($.pointer), $.direct_declarator),
     pointer: ($) =>
-      seq(p($, "*"), optional($.type_qualifier_list), optional($.pointer)),
+      seq(
+        p($, "*"),
+        $._atom_end,
+        optional($.type_qualifier_list),
+        optional($.pointer),
+      ),
     direct_declarator: ($) =>
       choice($._variable_name_direct, $._derived_direct),
     _derived_direct: ($) =>
@@ -1460,7 +1601,7 @@ export default grammar({
       choice(
         seq(
           alias($._function_name_direct, $.direct_declarator),
-          alias($._identifier_list_open, "("),
+          openParen($, $._identifier_list_open),
           field(
             "parameters",
             alias($._old_parameters, $.parameter_identifiers),
@@ -1485,11 +1626,11 @@ export default grammar({
       seq(
         choice(
           seq(
-            alias($._p_lparen, "("),
+            openParen($, $._p_lparen),
             optional(field("parameters", $.parameter_type_list)),
           ),
           seq(
-            alias($._identifier_list_open, "("),
+            openParen($, $._identifier_list_open),
             field("parameters", $.parameter_identifiers),
           ),
         ),
@@ -1552,7 +1693,7 @@ export default grammar({
     ...specifierQualifiers.rules,
     initializer: ($) =>
       choice(
-        alias($._split_value, $.pp_tokens),
+        prec.dynamic(decisive, alias($._split_value, $.pp_tokens)),
         seq(
           optional($._before_section),
           choice($._unresolved_series, $._assignment),
@@ -1578,7 +1719,7 @@ export default grammar({
     designator: ($) =>
       choice(
         seq(p($, "["), $.constant_expression, p($, "]")),
-        seq(p($, "."), $.identifier),
+        seq(p($, "."), $._atom_end, $.identifier),
       ),
     function_definition: ($) =>
       seq(
@@ -1602,12 +1743,14 @@ export default grammar({
           field("declarator", alias($._old_function_declarator, $.declarator)),
         ),
       ),
-    declaration_list: ($) =>
-      repeat1(
-        choice(
+    declaration_list: ($) => repeat1($._old_declaration_item),
+    _old_declaration_item: ($) =>
+      choice(
+        seq(
+          optional($._before_section),
           alias($._old_declaration, $.declaration),
-          groupRef($, "old_declarations", "if_section"),
         ),
+        itemSection($, "old_declarations"),
       ),
     _old_declaration: ($) =>
       choice(
@@ -1630,12 +1773,7 @@ export default grammar({
             $._statement,
           ),
         ),
-        seq(groupRef($, "block", "if_section"), optional(declaratorTail($))),
-        sectionFragment(
-          $,
-          alias($._detached_body, $.pp_tokens),
-          groupRef($, "block", "if_section"),
-        ),
+        itemSection($, "block"),
         splitFallback(
           seq(
             groupRef($, "block", "if_section"),
@@ -1767,11 +1905,13 @@ export default grammar({
     unary_expression: ($) =>
       choice(
         seq(
-          field("operator", oneOf($, ["++", "--"])),
+          field("operator", oneOf($, incrementOperators)),
+          $._atom_end,
           field("operand", $._unary),
         ),
         seq(
           field("operator", oneOf($, ["&", "*", "+", "-", "~", "!"])),
+          $._atom_end,
           field("operand", $._cast),
         ),
         seq(kw($, "sizeof"), field("operand", $._unary)),
@@ -1827,7 +1967,7 @@ export default grammar({
       choice(
         $._access_suffix,
         $._call_suffix,
-        field("operator", oneOf($, ["++", "--"])),
+        field("operator", oneOf($, incrementOperators)),
       ),
     postfix_expression: ($) =>
       choice(
@@ -2034,20 +2174,15 @@ export default grammar({
       ),
     _elif_header: ($) => seq(branchHash($), pp($, "elif"), $._condition),
     _else_header: ($) => seq(branchHash($), pp($, "else")),
-    ...conditionalRules("external", ($) =>
-      seq(
-        repeat($._external_item),
-        optional(
-          choice(fragmentTokens($), alias($._detached_body, $.pp_tokens)),
-        ),
-      ),
-    ),
+    ...itemBranches("external", "_external_item"),
+    ...itemBranches("member", "_member_item"),
+    ...itemBranches("old_declarations", "_old_declaration_item"),
+    ...itemBranches("block", "_block_item"),
     ...conditionalRules("headers", ($) =>
       seq(fragmentTokens($), repeat1($.declaration)),
     ),
-    ...conditionalRules("bodies", ($) =>
-      choice(p($, ";"), alias($._detached_body, $.pp_tokens)),
-    ),
+    _do_fragment: ($) => ppAtom($, $._do_token),
+    _do_token: ($) => alias($._kw_do, $.identifier),
     _else_fragment: ($) => ppAtom($, $._else_token),
     _else_token: ($) => alias($._kw_else, $.identifier),
     if_section: ($) => seq($._transparent_start, sectionBody($, "")),
@@ -2076,24 +2211,6 @@ export default grammar({
     ...conditionalRules("expression", ($) => optional($._expression)),
     ...conditionalOperandRules("alignment_operand", "constant_expression"),
     ...conditionalOperandRules("sizeof_operand", "_expression"),
-    ...conditionalRules("old_declarations", ($) =>
-      repeat(
-        choice(
-          alias($._old_declaration, $.declaration),
-          groupRef($, "old_declarations", "if_section"),
-        ),
-      ),
-    ),
-    ...conditionalRules("block", ($) =>
-      seq(
-        optional(alias($._else_fragment, $.pp_tokens)),
-        repeat($._block_item),
-        optional(fragmentTokens($)),
-      ),
-    ),
-    ...conditionalRules("member", ($) =>
-      seq(repeat($._member_item), optional(fragmentTokens($))),
-    ),
     ...Object.assign({}, ...Object.values(lists).map(({ rules }) => rules)),
     endif_line: ($) => seq(branchHash($), pp($, "endif"), $._directive_end),
     pragma_operator: ($) =>

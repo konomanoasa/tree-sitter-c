@@ -1622,6 +1622,10 @@
         {
           "type": "if_section",
           "named": true
+        },
+        {
+          "type": "pp_tokens",
+          "named": true
         }
       ]
     }

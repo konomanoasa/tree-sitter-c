@@ -63,6 +63,21 @@ const histories = [
     ],
   },
   {
+    name: "moving a semicolon into a branch switches between an empty statement and a fragment terminator",
+    source: "void f(){int x\n#if A\n;\n#else\n= 1;\n#endif\nreturn;}",
+    edits: [
+      { remove: "= 1;", insert: ";", hasError: false },
+      { remove: ";\n#else", insert: "= 2;\n#else", hasError: false },
+      { remove: "= 2;", insert: "= ;", hasError: true },
+      { remove: "= ;", insert: "= 2;", hasError: false },
+      {
+        remove: "= 2;\n#else\n;\n#endif",
+        insert: "= 2\n#else\n\n#endif\n;",
+        hasError: false,
+      },
+    ],
+  },
+  {
     name: "replacing a terminator with detached braces keeps the header fragments separate",
     source: "#if A\nint f(void)\n#else\nlong g(void)\n#endif\n;",
     edits: [
@@ -84,6 +99,21 @@ const histories = [
       { remove: "+ b", insert: "#pragma note", hasError: false },
       { remove: "#pragma note", insert: "+ b", hasError: false },
       { remove: "\n#if A\n+ b\n#endif\n", insert: "+ b", hasError: false },
+    ],
+  },
+  {
+    name: "edits across a compound literal switch between a split value and a C expression",
+    source: "int f(void){ return (int){1} + 2; }",
+    edits: [
+      { remove: " + 2", insert: "\n#if A\n+ 2\n#endif\n", hasError: false },
+      { remove: "+ 2", insert: "+ (int){2}", hasError: false },
+      { remove: "{2}", insert: "{2", hasError: true },
+      { remove: "{2", insert: "{2}", hasError: false },
+      {
+        remove: "\n#if A\n+ (int){2}\n#endif\n",
+        insert: " + (int){2}",
+        hasError: false,
+      },
     ],
   },
   {
@@ -125,6 +155,24 @@ const histories = [
       { remove: '_Pragma("p")', insert: "/*gap*/", hasError: false },
       { remove: "/*gap*/", insert: '_Pragma("p")', hasError: false },
       { remove: "(int)", insert: "(x)", hasError: false },
+    ],
+  },
+  {
+    name: "completing a branch switches a pragma from preprocessing tokens to an operator",
+    source: 'int n =\n#if A\nx _Pragma("p") +\n#else\n0\n#endif\n;',
+    edits: [
+      { remove: "+", insert: "+ 2", hasError: false },
+      { remove: "+ 2", insert: "+", hasError: false },
+    ],
+  },
+  {
+    name: "a leading directive preserves the choice between a cast candidate and a split initializer",
+    source: 'int a[] = {\n#if A\n(_Pragma("p") T) *x\n#endif\n};',
+    edits: [
+      { remove: "*x", insert: "*x +", hasError: false },
+      { remove: "#if A", insert: "#if A\n#pragma p", hasError: false },
+      { remove: "*x +", insert: "*x", hasError: false },
+      { remove: "#pragma p\n", insert: "", hasError: false },
     ],
   },
   {
@@ -901,6 +949,15 @@ const histories = [
       { remove: "pragma p\n", insert: "else\n", hasError: false },
       { remove: "#endif\n);", insert: "/* c */\n#endif\n);", hasError: false },
       { remove: "/* c */\n", insert: "", hasError: false },
+    ],
+  },
+  {
+    name: "a directive after a name can separate members or interrupt a pointer declaration",
+    source: "struct S { T\n#pragma p\n*x; };",
+    edits: [
+      { remove: "*x;", insert: "", hasError: false },
+      { remove: "pragma p", insert: "undef M", hasError: false },
+      { remove: "};", insert: "*y; };", hasError: false },
     ],
   },
   {

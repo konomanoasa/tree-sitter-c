@@ -300,7 +300,7 @@ test("header delimiters and universal character names keep their source boundari
   );
 });
 
-test("a name with universal character names ends before a separate universal name or a trailing splice", () => {
+test("a name with universal character names ends before a separate or incomplete universal name or a trailing splice", () => {
   const parser = createParser();
   for (const { source, tokens } of [
     {
@@ -334,6 +334,18 @@ test("a name with universal character names ends before a separate universal nam
         ["stringification", "#\\u03C0"],
         ["identifier", "\\u03C0"],
         ["identifier", "\\u03C0"],
+      ],
+    },
+    {
+      source: "#define M a\\u12 ??/U00e9 \\u0\\\n0e9\n",
+      tokens: [
+        ["identifier", "M"],
+        ["identifier", "a"],
+        ["other_preprocessing_token", "\\"],
+        ["identifier", "u12"],
+        ["other_preprocessing_token", "??/"],
+        ["identifier", "U00e9"],
+        ["identifier", "\\u0\\\n0e9"],
       ],
     },
   ]) {

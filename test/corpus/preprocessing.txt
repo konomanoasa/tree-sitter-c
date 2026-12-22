@@ -973,9 +973,7 @@ A noninitial identifier character and an incomplete universal name keep distinct
       (preprocessing_token
         (other_preprocessing_token))
       (preprocessing_token
-        (pp_number
-          constant: (integer_constant
-            (integer_digits)))))))
+        (identifier)))))
 
 ==================
 Nested conditional groups retain every branch in source order

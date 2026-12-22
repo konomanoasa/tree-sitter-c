@@ -2936,14 +2936,22 @@ test("complete block items stay beside trailing heads while the common statement
   }
 });
 
-test("a semicolon outside the branches does not complete a declaration", () => {
+test("a semicolon outside the branches does not complete a declaration or return statement", () => {
   const parser = createParser();
-  for (const [prefix, suffix, owner] of [
-    ["", "", "translation_unit"],
-    ["void f(){", "}", "compound_statement"],
-    ["struct S {", "};", "struct_declaration_list"],
+  for (const [prefix, suffix, owner, first, second] of [
+    ["", "", "translation_unit", "int a", "long b"],
+    ["void f(){", "}", "compound_statement", "int a", "long b"],
+    ["struct S {", "};", "struct_declaration_list", "int a", "long b"],
+    ["", "", "translation_unit", "int a[] = {1, 2}", "struct S {int x;}"],
+    [
+      "int f(void){",
+      "}",
+      "compound_statement",
+      "return (int){1}",
+      "return (int){2}",
+    ],
   ]) {
-    const source = `${prefix}${section("int a", "long b")};${suffix}`;
+    const source = `${prefix}${section(first, second)};${suffix}`;
     const root = parser.parse(source).rootNode;
     assert.equal(root.hasError, false, source);
     const [group] = root.descendantsOfType("if_section");
@@ -2954,9 +2962,148 @@ test("a semicolon outside the branches does not complete a declaration", () => {
         return [part?.type, part?.text];
       }),
       [
-        ["pp_tokens", "int a"],
-        ["pp_tokens", "long b"],
+        ["pp_tokens", first],
+        ["pp_tokens", second],
       ],
+      source,
+    );
+  }
+});
+
+test("a lone branch semicolon is an empty statement only in a block", () => {
+  const parser = createParser();
+  for (const [prefix, head, tail, suffix, owner, lone] of [
+    [
+      "void f(void){",
+      "int x",
+      "= 1",
+      "}",
+      "compound_statement",
+      "expression_statement",
+    ],
+    [
+      "void f(void){",
+      "F(x).y",
+      "+= 1",
+      "}",
+      "compound_statement",
+      "expression_statement",
+    ],
+    ["", "int x", "= 1", "", "translation_unit", ";"],
+    ["struct S {", "unsigned x", ": 3", "};", "struct_declaration_list", ";"],
+    ["int f(x) ", "int x", "[2]", "{return 0;}", "declaration_list", ";"],
+  ]) {
+    const source = `${prefix}${head}${section(";", `${tail};`)}${suffix}`;
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    const [group] = root.descendantsOfType("if_section");
+    assert.equal(group.parent?.type, owner, source);
+    assert.equal(group.previousSibling?.type, "pp_tokens", source);
+    assert.equal(group.previousSibling.text, head, source);
+    const [first, second] = group.namedChildren;
+    assert.equal(first.lastChild?.type, lone, source);
+    assert.equal(first.lastChild.text, ";", source);
+    assert.deepEqual(
+      second.children.slice(2).map((n) => [n.type, n.text]),
+      [
+        ["pp_tokens", tail],
+        [";", ";"],
+      ],
+      source,
+    );
+  }
+});
+
+test("branch ends leave complete items between the two fragments intact", () => {
+  const group = section("; int y; int z", "= 1; ++x; long z");
+  const source = `void f(){int x${group}, last; return;}`;
+  const root = createParser().parse(source).rootNode;
+  assert.equal(root.hasError, false);
+  const [block] = root.descendantsOfType("compound_statement");
+  const [first, second] = root.descendantsOfType(["if_group", "else_group"]);
+  assert.deepEqual(
+    first.namedChildren.slice(1).map((n) => [n.type, n.text]),
+    [
+      ["expression_statement", ";"],
+      ["declaration", "int y;"],
+      ["pp_tokens", "int z"],
+    ],
+  );
+  assert.deepEqual(
+    second.children.slice(2).map((n) => [n.type, n.text]),
+    [
+      ["pp_tokens", "= 1"],
+      [";", ";"],
+      ["expression_statement", "++x;"],
+      ["pp_tokens", "long z"],
+    ],
+  );
+  assert.deepEqual(
+    block.namedChildren.map((n) => [n.type, n.text]),
+    [
+      ["pp_tokens", "int x"],
+      ["if_section", group.trimStart()],
+      ["pp_tokens", ", last"],
+      ["jump_statement", "return;"],
+    ],
+  );
+});
+
+test("a terminated branch preserves complete expressions and nested preprocessing groups", () => {
+  const parser = createParser();
+  const nested = `= (int){1}${section("+ (int){2}")}`;
+  for (const [head, body, type, groups] of [
+    ["return 1", "+ (int){2};", "expression_statement", []],
+    ["x =", "1;", "expression_statement", []],
+    ["int a[] = {1, 2}", ", b[] = {3};", "pp_tokens", ["[]", "{3}"]],
+    ["int x", `${nested};`, "pp_tokens", ["(int)", "{1}", "(int)", "{2}"]],
+  ]) {
+    const source = `int f(void){${head}${section(body, ";")}g();}`;
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    const [group] = root.descendantsOfType("if_section");
+    assert.equal(group.previousNamedSibling?.text, head, source);
+    const item = group.firstNamedChild?.lastNamedChild;
+    assert.equal(item?.type, type, source);
+    assert.equal(
+      item.text,
+      type === "pp_tokens" ? body.slice(0, -1) : body,
+      source,
+    );
+    assert.deepEqual(
+      item.descendantsOfType("pp_group").map((n) => n.text),
+      groups,
+      source,
+    );
+    assert.equal(group.nextNamedSibling?.type, "expression_statement", source);
+    assert.equal(group.nextNamedSibling.text, "g();", source);
+  }
+});
+
+test("a split do loop keeps its body and the branch statements independent", () => {
+  const parser = createParser();
+  const tails = section("while(x);", "while(y);");
+  for (const [body, type] of [
+    [";", "expression_statement"],
+    ["f();", "expression_statement"],
+    ["{f();}", "compound_statement"],
+  ]) {
+    const source = `void f(){do ${body}${tails}}`;
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    const [block] = root.descendantsOfType("compound_statement");
+    assert.deepEqual(
+      block.namedChildren.map((n) => [n.type, n.text]),
+      [
+        ["pp_tokens", "do"],
+        [type, body],
+        ["if_section", tails.trimStart()],
+      ],
+      source,
+    );
+    assert.deepEqual(
+      block.descendantsOfType("iteration_statement").map((n) => n.text),
+      ["while(x);", "while(y);"],
       source,
     );
   }
@@ -3049,6 +3196,11 @@ test("an enclosing delimiter gives each complete branch its own expression or ty
   const parser = createParser();
   for (const [source, owner, child] of [
     [`int n=${section("1", "2")};`, "initializer", "initializer"],
+    [
+      `int f(void){ return${section("(int){1}", "(int){2}")}; }`,
+      "jump_statement",
+      "postfix_expression",
+    ],
     [`int a[${section("1", "2")}];`, "direct_declarator", "primary_expression"],
     [
       `struct S{unsigned x:${section("1", "2")};};`,
@@ -3136,6 +3288,53 @@ test("a split initializer keeps the entire value, all nested sections and its ow
     );
     assert.equal(root.lastNamedChild?.text, "int after;", source);
   }
+});
+
+test("split return values keep brace groups before, inside and after a conditional", () => {
+  const parser = createParser();
+  const nested = `{${section("1", "2")}}`;
+  for (const [value, groups] of [
+    [`1${section("+ (int){2}")}`, ["(int)", "{2}"]],
+    [`(int)${nested}${section("+ 3")}`, ["(int)", nested]],
+    [`(x) + y${section("+ (T){2}")}`, ["(x)", "(T)", "{2}"]],
+    [
+      `1${section("+ 2")}+ (int[]){3, 4}[0]`,
+      ["(int[])", "[]", "{3, 4}", "[0]"],
+    ],
+  ]) {
+    const source = `int f(void){ return ${value}; }`;
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    const [statement] = root.descendantsOfType("jump_statement");
+    const tokens = statement.childForFieldName("value");
+    assert.equal(tokens?.type, "pp_tokens", source);
+    assert.equal(tokens.text, value, source);
+    assert.equal(
+      tokens.descendantsOfType("postfix_expression").length,
+      0,
+      source,
+    );
+    assert.deepEqual(
+      tokens.descendantsOfType("pp_group").map((node) => node.text),
+      groups,
+      source,
+    );
+  }
+});
+
+test("a split compound literal stays in the initializer of a local declaration", () => {
+  const value = `(int)${section("{1}", "{2}")}`;
+  const source = `int f(void){ int x = ${value}; return x; }`;
+  const root = createParser().parse(source).rootNode;
+  assert.equal(root.hasError, false);
+  const [initializer] = root.descendantsOfType("initializer");
+  const tokens = initializer.firstNamedChild;
+  assert.equal(tokens?.type, "pp_tokens");
+  assert.equal(tokens.text, value);
+  assert.deepEqual(
+    tokens.descendantsOfType("pp_group").map((node) => node.text),
+    ["(int)", "{1}", "{2}"],
+  );
 });
 
 test("a split expression preserves preprocessing numbers, quotes and punctuation", () => {
@@ -3230,10 +3429,21 @@ test("local syntax errors and unbalanced delimiters still trigger recovery", () 
   const parser = createParser();
   for (const source of [
     section("int x = ;", "int y;"),
+    section("int x = 1 2;", "int y;"),
+    `int x${section("= ;", ";")}`,
+    `${section("int x", "long y")}= ;`,
+    `void f(){${section("int x", "long y")}int z = ;}`,
+    `int x${section("= 1; int y = ;", ";")}`,
+    `void f(){int x${section("= 1 + ;", ";")}}`,
+    `void f(){if(x)${section("; f();", ";")}}`,
+    `void f(){do {int x = ;}${section("while(x);", "while(y);")}}`,
+    section("void f(void){ int x = ; }", "int y;"),
+    section("int f(void){ return 1 }", "int y;"),
     `${section("int x = ;", "int y;")}{}`,
     `void f(){${section("int x = ;")}return;}`,
     `void f(){${section("if(x){", "while(x){")}--x;}}`,
     `int n=${section("f(", "g(")}x);`,
+    `int f(void){ return 1${section("+ (int){2")}}; }`,
     `int a[]={1,${section("2,,3", "4")}};`,
     `int a[]={1${section("2,,3", "4")}};`,
     `int a[]={${section("1 2", "3")}};`,
@@ -3490,6 +3700,30 @@ test("a directive-only section preserves the fields and token ranges around it",
     );
 });
 
+test("a directive after an identifier can interrupt a member declaration or belong to the member list", () => {
+  const parser = createParser();
+  for (const [directive, type] of [
+    ["#pragma p", "control_line"],
+    ["#vendor p", "non_directive"],
+    ["#if A\n#undef M\n#endif", "if_section"],
+  ]) {
+    for (const [tail, owner, extra, first] of [
+      ["*x;", "struct_declaration", true, "specifier_qualifier_list"],
+      ["", "struct_declaration_list", false, "pp_tokens"],
+    ]) {
+      const source = `typedef int T; struct S { T\n${directive}\n${tail} };`;
+      const root = parser.parse(source).rootNode;
+      assert.equal(root.hasError, false, source);
+      const [node] = root.descendantsOfType(type);
+      assert.equal(node?.parent?.type, owner, source);
+      assert.equal(node.isExtra, extra, source);
+      const [name] = node.parent.namedChildren;
+      assert.equal(name.type, first, source);
+      assert.equal(name.text, "T", source);
+    }
+  }
+});
+
 test("a control line between the tokens of a conditional branch keeps the reading of that branch", () => {
   const parser = createParser();
   const shape = (node) =>
@@ -3503,6 +3737,7 @@ test("a control line between the tokens of a conditional branch keeps the readin
           }),
         ];
   for (const source of [
+    "struct S {\n#if A\nT | (x);\n#endif\n};",
     "#if A\nstatic | int x;\n#endif\n",
     "#if A\nint | x = 1;\n#endif\n",
     "struct S {\n#if A\nint | a;\n#endif\n};\n",
@@ -3510,6 +3745,9 @@ test("a control line between the tokens of a conditional branch keeps the readin
     "void f(void){\n#if A\ny++ | ;\n#endif\n}\n",
     "void f(void){ if (y)\n#if A\ny++ | ;\n#else\ny--;\n#endif\nelse y = 0; }\n",
     "int a[] = {\n#if A\n1 | , 2,\n#endif\n};\n",
+    "int a[] = {\n#if A\n| (T) *x\n#endif\n};",
+    "int a[] = {\n#if A\n| x +\n#endif\ny};",
+    "enum E {\n#if A\n| X =\n#endif\n};",
     "int a[] = {\n#if A\n, |\n#endif\n};\n",
     "enum E {\n#if A\n|\n#else\nB\n#endif\n};\n",
     "int n = (T){ |\n#if A\n1\n#endif\n};\n",
@@ -3524,6 +3762,39 @@ test("a control line between the tokens of a conditional branch keeps the readin
     assert.equal(directed.hasError, false, source);
     assert.deepEqual(shape(directed), shape(plain), source);
     assert.equal(directed.descendantsOfType("control_line").length, 1, source);
+  }
+});
+
+test("a pragma stays in the C syntax of a complete branch", () => {
+  const parser = createParser();
+  const pragma = '_Pragma("p")';
+  for (const [source, owner] of [
+    [`int n = ${section("x | + 2", "0")};`, "additive_expression"],
+    [`int n = ${section("0", "& | x")};`, "unary_expression"],
+    [`int a[${section("sizeof | (int)")}];`, "unary_expression"],
+    [`int n = ${section("( | int)x")};`, "cast_expression"],
+    [`int n = ${section("( | x)")};`, "primary_expression"],
+    [`int n = ${section("( | T) *x")};`, "cast_or_expression"],
+    [`void f(){${section("int i; ++ | i;")}}`, "unary_expression"],
+    [`int n = ${section("_Generic | (x, default: 1)")};`, "generic_selection"],
+    [`int a[] = {${section("[ | 0] = 2")}};`, "designator"],
+    [`struct S s = {${section(". | x = 2")}};`, "designator"],
+    [`int n = ${section("{ | 1 }")};`, "initializer"],
+    [`void f(){${section("{ | x; }")}}`, "compound_statement"],
+    [`struct S { int ${section(": | 3")}; };`, "struct_declarator"],
+    [`int f(int n, ${section("... |")});`, "if_group"],
+  ]) {
+    const root = parser.parse(source.replace("|", pragma)).rootNode;
+    assert.equal(root.hasError, false, source);
+    const [operator] = root.descendantsOfType("pragma_operator");
+    assert.equal(operator?.parent?.type, owner, source);
+    assert.equal(operator.isExtra, true, source);
+    assert.equal(operator.text, pragma, source);
+    assert.deepEqual(
+      root.descendantsOfType("pp_tokens").map((part) => part.text),
+      ["A"],
+      source,
+    );
   }
 });
 

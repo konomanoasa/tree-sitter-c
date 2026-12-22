@@ -107,7 +107,9 @@ static void overlapping_trigraph_starts_at_the_second_question_mark(void) {
     "?!"
   );
   expect_token(&input, TOK_LAYOUT, "");
+  expect_token(&input, TOK_LAYOUT, "");
   expect_token(&input, TOK_P_QUESTION, "?");
+  expect_token(&input, TOK_LAYOUT, "");
   expect_token(
     &input,
     TOK_P_PIPE,
