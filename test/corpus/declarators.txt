@@ -115,45 +115,16 @@ x);
                           (identifier))))))))))))))
 
 ==================
-A conditional typedef leaves the following pointer and parameter names unchanged
+A conditional typedef specifier cannot complete an outer declaration
+:error
 ==================
 #if ALIAS
 typedef
 #endif
 int (*P)(int arg);
-
 ---
 
-(translation_unit
-  (if_section
-    (if_group
-      condition: (pp_tokens
-        (identifier))
-      (pp_tokens
-        (preprocessing_token
-          (identifier))))
-    (endif_line))
-  (external_declaration
-    (declaration
-      specifiers: (declaration_specifiers
-        (type_specifier))
-      declarators: (init_declarator_list
-        (init_declarator
-          declarator: (declarator
-            (direct_declarator
-              (direct_declarator
-                (declarator
-                  (pointer)
-                  (direct_declarator
-                    name: (identifier))))
-              parameters: (parameter_type_list
-                (parameter_list
-                  (parameter_declaration
-                    specifiers: (declaration_specifiers
-                      (type_specifier))
-                    declarator: (declarator
-                      (direct_declarator
-                        parameter: (identifier)))))))))))))
+
 
 ==================
 A C17 variadic prototype requires a fixed parameter before the ellipsis
@@ -323,3 +294,60 @@ int * _Atomic (x);
               (declarator
                 (direct_declarator
                   name: (identifier))))))))))
+
+==================
+An array bound inside a branch owns its static keyword, qualifiers and size
+==================
+int f(int a[
+#if A
+static const 3
+#else
+restrict *
+#endif
+]);
+---
+
+(translation_unit
+  (external_declaration
+    (declaration
+      specifiers: (declaration_specifiers
+        (type_specifier))
+      declarators: (init_declarator_list
+        (init_declarator
+          declarator: (declarator
+            (direct_declarator
+              (direct_declarator
+                function: (identifier))
+              parameters: (parameter_type_list
+                (parameter_list
+                  (parameter_declaration
+                    specifiers: (declaration_specifiers
+                      (type_specifier))
+                    declarator: (declarator
+                      (direct_declarator
+                        (direct_declarator
+                          parameter: (identifier))
+                        (if_section
+                          (if_group
+                            condition: (pp_tokens
+                              (identifier))
+                            (type_qualifier_list
+                              (type_qualifier))
+                            (primary_expression
+                              (integer_constant
+                                (integer_digits))))
+                          (else_group
+                            (type_qualifier_list
+                              (type_qualifier)))
+                          (endif_line))))))))))))))
+
+==================
+A calling convention inside a declarator cannot supply a C pointer prefix
+:error
+==================
+void (
+#if A
+__stdcall
+#endif
+*f)(int n);
+---

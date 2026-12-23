@@ -26,105 +26,80 @@ const nestedBranches = "#if BODY\n#if META\n#pragma n\n#endif\n".repeat(
 const questionMarkCount = 514;
 const histories = [
   {
-    name: "separators and operators restore C expressions around unresolved tokens",
+    name: "an omitted comma or operator triggers recovery until both are restored",
     source: "int a[] = { L(I), M(I), 2 }; int n = 0 + 1;",
     edits: [
-      { remove: ", M", insert: " M", hasError: false },
-      { remove: " + ", insert: " PLUS ", hasError: false },
-      { remove: " M", insert: "\n#undef L\nM", hasError: false },
+      { remove: ", M", insert: " M", hasError: true },
+      { remove: " + ", insert: " PLUS ", hasError: true },
+      { remove: " M", insert: "\n#undef L\nM", hasError: true },
       { remove: " PLUS ", insert: " ", hasError: true },
       { remove: "\n#undef L\n", insert: ", ", hasError: true },
       { remove: "0 1", insert: "0 + 1", hasError: false },
     ],
   },
   {
-    name: "an identifier completes a preprocessing run only on its side of a directive",
-    source: 'int a = 09 @ "\\q" X; int after;',
+    name: "a definition and undefinition never change argument syntax in the following call",
+    source: "int n = ADD(1, 2);",
     edits: [
-      { remove: " X", insert: "", hasError: true },
-      { remove: "09", insert: "X 09", hasError: false },
-      { remove: " @", insert: "\n#undef M\n@ Y", hasError: false },
-      { remove: "\n#undef M\n@ Y", insert: " @", hasError: false },
-      { remove: "X 09", insert: "09 X", hasError: false },
-      { remove: " X", insert: "\n#undef M\nX", hasError: true },
-      { remove: "\n#undef M\n", insert: "/**/", hasError: false },
-    ],
-  },
-  {
-    name: "changing detached labels to if fragments leaves the next statement independent",
-    source: "void f(){\n#if A\nL:\n#endif\nreturn;\n}",
-    edits: [
-      { remove: "#endif", insert: "#else\nM:\n#endif", hasError: false },
-      { remove: "L:", insert: "if(x)", hasError: false },
-      { remove: "M:", insert: "if(y)", hasError: false },
-      { remove: "return;", insert: "return; else ;", hasError: false },
-      { remove: "if(x)", insert: "L:", hasError: false },
-      { remove: " else ;", insert: "", hasError: false },
-    ],
-  },
-  {
-    name: "moving a semicolon into a branch switches between an empty statement and a fragment terminator",
-    source: "void f(){int x\n#if A\n;\n#else\n= 1;\n#endif\nreturn;}",
-    edits: [
-      { remove: "= 1;", insert: ";", hasError: false },
-      { remove: ";\n#else", insert: "= 2;\n#else", hasError: false },
-      { remove: "= 2;", insert: "= ;", hasError: true },
-      { remove: "= ;", insert: "= 2;", hasError: false },
       {
-        remove: "= 2;\n#else\n;\n#endif",
-        insert: "= 2\n#else\n\n#endif\n;",
+        remove: "int n",
+        insert: "#define ADD(x, y) x ## y\nint n",
+        hasError: false,
+      },
+      { remove: "x ## y", insert: "#x ( ]", hasError: false },
+      { remove: ", 2", insert: ", int", hasError: true },
+      { remove: "\nint n", insert: "\n#undef ADD\nint n", hasError: true },
+      { remove: ", int", insert: ", 2", hasError: false },
+      {
+        remove: "#define ADD(x, y) #x ( ]\n#undef ADD\n",
+        insert: "",
         hasError: false,
       },
     ],
   },
   {
-    name: "replacing a terminator with detached braces keeps the header fragments separate",
-    source: "#if A\nint f(void)\n#else\nlong g(void)\n#endif\n;",
+    name: "moving a function body outside a branch requires recovery until each definition is complete",
+    source: "#if A\nint f(void) {}\n#else\nint g(void) {}\n#endif\n",
     edits: [
-      { remove: ";", insert: "{return 0;}", hasError: false },
-      { remove: "#else\nlong g(void)\n", insert: "", hasError: false },
-      {
-        remove: "#endif",
-        insert: "#else\nint h(void)\n#endif",
-        hasError: false,
-      },
-      { remove: "{return 0;}", insert: ";", hasError: false },
+      { remove: " {}\n#else", insert: "\n#else", hasError: true },
+      { remove: " {}\n#endif\n", insert: "\n#endif\n{}", hasError: true },
+      { remove: "\n#endif\n{}", insert: " {}\n#endif\n", hasError: true },
+      { remove: "\n#else", insert: " {}\n#else", hasError: false },
+    ],
+  },
+  {
+    name: "a condition changes between an expression and flat tokens with defined operands",
+    source: "#if (A + B) && defined(C)\nint v;\n#endif\n",
+    edits: [
+      { remove: "(A + B)", insert: "CHECK(A)", hasError: false },
+      { remove: "CHECK(A)", insert: "CHECK(A", hasError: false },
+      { remove: "CHECK(A", insert: "(A + B)", hasError: false },
+      { remove: "defined(C)", insert: "defined C", hasError: false },
     ],
   },
   {
     name: "inserting a conditional into an expression and removing its tokens restores the surrounding operators",
     source: "int x = a + b + c; int after;",
     edits: [
-      { remove: "+ b", insert: "\n#if A\n+ b\n#endif\n", hasError: false },
+      { remove: "+ b", insert: "\n#if A\n+ b\n#endif\n", hasError: true },
       { remove: "+ b", insert: "#pragma note", hasError: false },
-      { remove: "#pragma note", insert: "+ b", hasError: false },
+      { remove: "#pragma note", insert: "+ b", hasError: true },
       { remove: "\n#if A\n+ b\n#endif\n", insert: "+ b", hasError: false },
     ],
   },
   {
-    name: "edits across a compound literal switch between a split value and a C expression",
+    name: "a compound literal followed by a divided sum recovers when the sum is restored",
     source: "int f(void){ return (int){1} + 2; }",
     edits: [
-      { remove: " + 2", insert: "\n#if A\n+ 2\n#endif\n", hasError: false },
-      { remove: "+ 2", insert: "+ (int){2}", hasError: false },
+      { remove: " + 2", insert: "\n#if A\n+ 2\n#endif\n", hasError: true },
+      { remove: "+ 2", insert: "+ (int){2}", hasError: true },
       { remove: "{2}", insert: "{2", hasError: true },
-      { remove: "{2", insert: "{2}", hasError: false },
+      { remove: "{2", insert: "{2}", hasError: true },
       {
         remove: "\n#if A\n+ (int){2}\n#endif\n",
         insert: " + (int){2}",
         hasError: false,
       },
-    ],
-  },
-  {
-    name: "changes to operator precedence preserve a split initializer",
-    source: "int x=1+\n#if A\n2*3\n#else\n4\n#endif\n;",
-    edits: [
-      { remove: "2*3", insert: "2+3", hasError: false },
-      { remove: "2+3", insert: "(2+3)", hasError: false },
-      { remove: "1+", insert: "1*", hasError: false },
-      { remove: "(2+3)", insert: "2*3", hasError: false },
-      { remove: "1*", insert: "1+", hasError: false },
     ],
   },
   {
@@ -148,35 +123,27 @@ const histories = [
     ],
   },
   {
-    name: "an intervening pragma switches between an operator and tokens when an operand changes",
+    name: "a pragma between a name and its call survives repair of an argument",
     source: 'int v = F _Pragma("p") (x); int after;',
     edits: [
-      { remove: "(x)", insert: "(int)", hasError: false },
-      { remove: '_Pragma("p")', insert: "/*gap*/", hasError: false },
-      { remove: "/*gap*/", insert: '_Pragma("p")', hasError: false },
+      { remove: "(x)", insert: "(int)", hasError: true },
+      { remove: '_Pragma("p")', insert: "/*gap*/", hasError: true },
+      { remove: "/*gap*/", insert: '_Pragma("p")', hasError: true },
       { remove: "(int)", insert: "(x)", hasError: false },
     ],
   },
   {
-    name: "completing a branch switches a pragma from preprocessing tokens to an operator",
-    source: 'int n =\n#if A\nx _Pragma("p") +\n#else\n0\n#endif\n;',
-    edits: [
-      { remove: "+", insert: "+ 2", hasError: false },
-      { remove: "+ 2", insert: "+", hasError: false },
-    ],
-  },
-  {
-    name: "a leading directive preserves the choice between a cast candidate and a split initializer",
+    name: "repairing a conditional initializer preserves leading directives",
     source: 'int a[] = {\n#if A\n(_Pragma("p") T) *x\n#endif\n};',
     edits: [
-      { remove: "*x", insert: "*x +", hasError: false },
-      { remove: "#if A", insert: "#if A\n#pragma p", hasError: false },
+      { remove: "*x", insert: "*x +", hasError: true },
+      { remove: "#if A", insert: "#if A\n#pragma p", hasError: true },
       { remove: "*x +", insert: "*x", hasError: false },
       { remove: "#pragma p\n", insert: "", hasError: false },
     ],
   },
   {
-    name: "editing _Pragma text preserves nested groups and the replacement boundary",
+    name: "editing _Pragma text preserves the replacement boundary",
     source:
       '#define M F(a _Pragma("p") + b, int) _Pragma("q") /*tail*/\nint after;',
     edits: [
@@ -189,17 +156,7 @@ const histories = [
     ],
   },
   {
-    name: "edits to nested file-scope groups and an unpaired replacement tail match a fresh parse",
-    source: "#define M (T) (a+) (\nF(G(H((x) @ y)))\nint after;",
-    edits: [
-      { remove: "(a+) (", insert: "(a+)", hasError: false },
-      { remove: "(x) @ y", insert: "(x) + y", hasError: false },
-      { remove: "(a+)", insert: "(a+) ]", hasError: false },
-      { remove: "(x) + y", insert: "((x) @ y)", hasError: false },
-    ],
-  },
-  {
-    name: "editing a replacement changes the tokens within nested groups",
+    name: "editing a replacement preserves individual tokens within parentheses",
     source: "#define M F(G(a, int) + 1, int)\nint after;",
     edits: [
       { remove: "+ 1", insert: "+ @", hasError: false },
@@ -209,17 +166,7 @@ const histories = [
     ],
   },
   {
-    name: "editing an inner bracket group preserves its neighboring replacement groups",
-    source: "#define M (a[i])+(b[j])+(c[k])+(d[l])+(e[m])+(f[n])\n",
-    edits: [
-      { remove: "c[k]", insert: "c[k,m]", hasError: false },
-      { remove: "c[k,m]", insert: "c[k]", hasError: false },
-      { remove: ")+(d", insert: ")/(d", hasError: false },
-      { remove: ")/(d", insert: ")+(d", hasError: false },
-    ],
-  },
-  {
-    name: "adding a name before a group preserves its nested commas and brackets",
+    name: "adding a name before parentheses preserves each comma and bracket",
     source: "#define M (a[i,j], (b,c), {d,e})\nint after;",
     edits: [
       { remove: "M (", insert: "M F(", hasError: false },
@@ -241,17 +188,17 @@ const histories = [
       {
         remove: "int (P)",
         insert: "\n#if A\ntypedef\n#endif\nint (P)",
-        hasError: false,
+        hasError: true,
       },
       {
         remove: "typedef\n#endif",
-        insert: "typedef\n#else\ntypedef\n#endif",
+        insert: "typedef long T;\n#else\ntypedef int T;\n#endif",
         hasError: false,
       },
     ],
   },
   {
-    name: "editing unmatched brackets restores only balanced replacement groups",
+    name: "unmatched brackets in a replacement stay independent after edits",
     source: "#define M [F(G([,x),},int)]\nint after;",
     edits: [
       { remove: "int)]\n", insert: "int)\n", hasError: false },
@@ -263,32 +210,19 @@ const histories = [
     ],
   },
   {
-    name: "editing a nested replacement restores the enclosing group boundaries",
-    source: "#define M F(G(a+1,int),int)\nint after;",
-    edits: [
-      { remove: "a+1", insert: "a[i,j]", hasError: false },
-      {
-        remove: "G(a[i,j],int)",
-        insert: "@ G(H(a+1,int),int)",
-        hasError: false,
-      },
-      { remove: "@ G(H(a+1,int),int)", insert: "G(a+1,int)", hasError: false },
-    ],
-  },
-  {
-    name: "commas inside brackets and braces stay in their groups as the enclosing expression changes",
-    source: "int x=OUT(H((T*)p,a[(i,j),k],G((S){1,2})),int);",
+    name: "nested commas in subscripts and compound literals stay inside their arguments",
+    source: "int x=OUT(H((T*)p,a[(i,j),k],G((S){1,2})),z);",
     edits: [
       { remove: "[(i,j),k]", insert: "[(i,j)]", hasError: false },
-      { remove: "G((S){1,2})", insert: "G((S){1,2},int)", hasError: false },
-      { remove: ",int);", insert: ",z);", hasError: false },
+      { remove: "G((S){1,2})", insert: "G((S){1,2},int)", hasError: true },
+      { remove: ",int)", insert: ")", hasError: false },
       { remove: "[(i,j)]", insert: "[i,j]", hasError: false },
       { remove: ")),z)", insert: ")),z", hasError: true },
       { remove: ")),z;", insert: ")),z);", hasError: false },
     ],
   },
   {
-    name: "moving a paste to the edge and back updates the macro definition",
+    name: "moving a double hash to either edge preserves its token boundary",
     source: "#define M a ## b\nint after;",
     edits: [
       { remove: "a ## b", insert: "## b", hasError: false },
@@ -311,7 +245,7 @@ const histories = [
     ],
   },
   {
-    name: "renaming a parameter updates its references inside and outside groups",
+    name: "renaming a parameter leaves all replacement names as identifiers",
     source: "#define F(x, ...) v.x + x(y) + y(x) + __VA_ARGS__\nint x;\n",
     edits: [
       { remove: "F(x,", insert: "F(y,", hasError: false },
@@ -322,23 +256,7 @@ const histories = [
     ],
   },
   {
-    name: "replacing a semicolon and keyword with a cast operand changes the reading of the same call argument",
-    source: "int g(void){return f((A)(B)(C) ; int);} int after;",
-    edits: [
-      { remove: " ; int", insert: "1", hasError: false },
-      { remove: "1", insert: " ; int", hasError: false },
-    ],
-  },
-  {
-    name: "removing and restoring a semicolon in the second argument switches the enclosing call",
-    source: "int g(void){return f(w, (f(x))(A););} int after;",
-    edits: [
-      { remove: ";);}", insert: ");}", hasError: false },
-      { remove: ");}", insert: ";);}", hasError: false },
-    ],
-  },
-  {
-    name: "edits on both sides of a replacement semicolon retain groups and paste operators",
+    name: "a semicolon in a replacement does not terminate the directive after edits",
     source: "#define M (T)(f(x))(_Atomic(int))+c; if (x)\nint after;",
     edits: [
       { remove: "if (x)", insert: "@", hasError: false },
@@ -360,13 +278,12 @@ const histories = [
   },
   {
     name: "adding and removing the operand of a pointer cast changes the second call argument",
-    source: "int g(void){return f(v, /*gap*/ (B)(A)(U*));} int after;",
+    source: "int g(void){return f(v, /*gap*/ (B)(A)(U*)*p);} int after;",
     edits: [
-      { remove: "(U*)", insert: "(U*)*p", hasError: false },
-      { remove: "*p)", insert: "*p, int)", hasError: false },
-      { remove: "*p, int)", insert: ")", hasError: false },
-      { remove: "/*gap*/ ", insert: "", hasError: false },
-      { remove: "v, ", insert: "", hasError: false },
+      { remove: "*p)", insert: "*p, int)", hasError: true },
+      { remove: "*p, int)", insert: ")", hasError: true },
+      { remove: "/*gap*/ ", insert: "", hasError: true },
+      { remove: "v, ", insert: "", hasError: true },
       { remove: "(U*)", insert: "(U*)*p", hasError: false },
     ],
   },
@@ -378,9 +295,9 @@ const histories = [
       {
         remove: "(T)(T (*)())p",
         insert: "(T*)(T (*)())(x)=q",
-        hasError: false,
+        hasError: true,
       },
-      { remove: "((T)((x))+z)", insert: "(T)((x))+z", hasError: false },
+      { remove: "((T)((x))+z)", insert: "(T)((x))+z", hasError: true },
       {
         remove: "(T*)(T (*)())(x)=q",
         insert: "(T)(T (*)())p",
@@ -389,55 +306,33 @@ const histories = [
     ],
   },
   {
-    name: "editing an array designator switches between an initializer and preprocessing groups",
+    name: "a compound literal regains its designator after repairing its index",
     source: "int g(void){return f(v, (T)(A){[i]=2,3});}",
     edits: [
-      { remove: "[i]", insert: "[i,j]", hasError: false },
+      { remove: "[i]", insert: "[i,j]", hasError: true },
       { remove: "[i,j]", insert: ".p[i]", hasError: false },
       { remove: ".p[i]", insert: "[i]", hasError: false },
     ],
   },
   {
-    name: "editing a cast chain and its following argument switches between C and preprocessing readings",
+    name: "a cast chain regains its call argument after removing a stray name or type",
     source: "int g(void){return f((T)(T)(T)1);} int after;",
     edits: [
       { remove: "(T)(T)1", insert: "((T)(T)1)", hasError: false },
-      { remove: "1))", insert: "1), int)", hasError: false },
+      { remove: "1))", insert: "1), int)", hasError: true },
       { remove: "1), int)", insert: "1))", hasError: false },
       { remove: "((T)(T)1)", insert: "(T)(T)1", hasError: false },
-      { remove: "1)", insert: "1 token)", hasError: false },
-      { remove: "1 token)", insert: "1, int)", hasError: false },
+      { remove: "1)", insert: "1 token)", hasError: true },
+      { remove: "1 token)", insert: "1, int)", hasError: true },
       { remove: "1, int)", insert: "1)", hasError: false },
     ],
   },
   {
-    name: "a trailing type switches a compound literal to preprocessing groups",
+    name: "a type after a compound literal cannot be the next call argument",
     source: "int x = H((S){1,2});",
     edits: [
-      { remove: "2})", insert: "2},int)", hasError: false },
+      { remove: "2})", insert: "2},int)", hasError: true },
       { remove: "2},int)", insert: "2})", hasError: false },
-    ],
-  },
-  {
-    name: "removing a leading identifier preserves the following replacement group",
-    source: "#define M F(T[2])T\nint after;",
-    edits: [
-      { remove: ")T", insert: ") + T", hasError: false },
-      { remove: ") + T", insert: ")T", hasError: false },
-      { remove: "F(T[2])T", insert: "(T) x", hasError: false },
-      { remove: "(T) x", insert: "(T) x;", hasError: false },
-      { remove: "(T) x;", insert: "F(T[2])T", hasError: false },
-    ],
-  },
-  {
-    name: "adjacent replacement groups stay separate after edits",
-    source: "#define M X((S){1,2}, a) X(b)\nint after;\n",
-    edits: [
-      { remove: " X(b)", insert: "", hasError: false },
-      { remove: ", a)", insert: ", int)", hasError: false },
-      { remove: ", int)", insert: ", a) X(b)", hasError: false },
-      { remove: "X(b)", insert: "X(@ Y(,))", hasError: false },
-      { remove: " Y(,)", insert: "", hasError: false },
     ],
   },
   {
@@ -464,7 +359,7 @@ const histories = [
     ],
   },
   {
-    name: "edits to macro parameters and delimiters update references and groups",
+    name: "edits to parameters and replacement delimiters preserve the directive boundary",
     source: "#define F(x) #x y #x\n#define LOOP } if (a) return\nint after;\n",
     edits: [
       { remove: "F(x)", insert: "F(y)", hasError: false },
@@ -497,17 +392,17 @@ const histories = [
     ],
   },
   {
-    name: "moving va_arg and a call across the end of a directive restores C roles",
+    name: "moving va_arg with a type argument outside a directive invalidates the expression",
     source: "#define M va_arg(ap, int) + f(a+b);\nint after;",
     edits: [
-      { remove: "#define M ", insert: "int v=", hasError: false },
-      { remove: "f(a+b)", insert: "F(f(a+b), int)", hasError: false },
+      { remove: "#define M ", insert: "int v=", hasError: true },
+      { remove: "f(a+b)", insert: "F(f(a+b), int)", hasError: true },
       { remove: "int v=", insert: "#define M ", hasError: false },
       { remove: "F(f(a+b), int)", insert: "f(a+b)", hasError: false },
     ],
   },
   {
-    name: "edits to an incomplete preprocessor condition preserve balanced groups",
+    name: "edits to an incomplete preprocessor condition preserve the token sequence",
     source: "#if (defined(X) && F(a+1, int))\n#endif\nint after;\n",
     edits: [
       { remove: "a+1", insert: "+", hasError: false },
@@ -519,41 +414,41 @@ const histories = [
     ],
   },
   {
-    name: "changing a nested argument under sizeof restores the outer C call or token sequence",
-    source: "int r = sizeof(F(G(,), 1)); int after;",
+    name: "repairing a nested argument under sizeof restores the enclosing call",
+    source: "int r = sizeof(F(G(0), 1)); int after;",
     edits: [
+      { remove: "G(0)", insert: "G(,)", hasError: true },
       { remove: "G(,)", insert: "G(0)", hasError: false },
-      { remove: "G(0)", insert: "G(,)", hasError: false },
     ],
   },
   {
-    name: "an empty nested argument changes the entire outer expression to preprocessing tokens and back",
+    name: "an empty nested argument or keyword triggers recovery in a call",
     source: "int r = F(G(x), y); int after;",
     edits: [
-      { remove: "G(x)", insert: "G(,)", hasError: false },
+      { remove: "G(x)", insert: "G(,)", hasError: true },
       { remove: "G(,)", insert: "G(x)", hasError: false },
-      { remove: "G(x)", insert: "if(x)", hasError: false },
+      { remove: "G(x)", insert: "if(x)", hasError: true },
       { remove: "if(x)", insert: "G(x)", hasError: false },
     ],
   },
   {
-    name: "editing separators and parentheses switches between calls and preprocessing tokens",
+    name: "editing call separators, numbers and parentheses triggers recovery and repair",
     source: "int f(){return F(p->x);} int after;",
     edits: [
       { remove: "F(p->x)", insert: "F(p->x))", hasError: true },
       { remove: "x))", insert: "x)", hasError: false },
-      { remove: "p->x", insert: "p->x, int", hasError: false },
+      { remove: "p->x", insert: "p->x, int", hasError: true },
       { remove: "p->x, int", insert: "p.x", hasError: false },
       { remove: "p.x", insert: "a, b", hasError: false },
-      { remove: "a, b", insert: ",", hasError: false },
+      { remove: "a, b", insert: ",", hasError: true },
       { remove: "F(,)", insert: "(F)(,)", hasError: true },
-      { remove: "(F)(,)", insert: "F(x+1,int)", hasError: false },
-      { remove: "int)", insert: "1e+)", hasError: false },
+      { remove: "(F)(,)", insert: "F(x+1,int)", hasError: true },
+      { remove: "int)", insert: "1e+)", hasError: true },
       { remove: "1e+)", insert: "1e+2)", hasError: false },
-      { remove: "F(x+1,1e+2)", insert: "F(a[1,2],int)", hasError: false },
-      { remove: "[1,2]", insert: "[(1,2)]", hasError: false },
+      { remove: "F(x+1,1e+2)", insert: "F(a[1,2],int)", hasError: true },
+      { remove: "[1,2]", insert: "[(1,2)]", hasError: true },
       { remove: "int)", insert: "int", hasError: true },
-      { remove: "int;", insert: "int);", hasError: false },
+      { remove: "int;", insert: "x);", hasError: false },
     ],
   },
   {
@@ -581,7 +476,7 @@ const histories = [
       { remove: "p+2L", insert: "ULL", hasError: false },
       { remove: "ULL", insert: "uLx", hasError: true },
       { remove: "uLx", insert: "uL", hasError: false },
-      { remove: "2e-3F", insert: "2e-3 F", hasError: false },
+      { remove: "2e-3F", insert: "2e-3 F", hasError: true },
       { remove: "2e-3 F", insert: "2e\\\n-3F", hasError: false },
       { remove: "2e\\\n-3F", insert: "2-3", hasError: false },
     ],
@@ -592,7 +487,7 @@ const histories = [
     edits: [
       { remove: "1.0f", insert: "1.0f1", hasError: false },
       { remove: "f1", insert: "f16", hasError: false },
-      { remove: "Q", insert: "F1", hasError: false },
+      { remove: "Q", insert: "F1", hasError: true },
       { remove: "F1", insert: "F16", hasError: false },
       { remove: "f16", insert: "q", hasError: false },
     ],
@@ -649,13 +544,13 @@ const histories = [
     ],
   },
   {
-    name: "editing the first offsetof operand switches between groups and a C argument list",
-    source: "int n=offsetof(struct S, a[1].x); int after;",
+    name: "offsetof requires expression arguments whether or not the name is parenthesized",
+    source: "int n=offsetof(T, a[1].x); int after;",
     edits: [
-      { remove: "struct S", insert: "T", hasError: false },
       { remove: "offsetof(", insert: "(offsetof)(", hasError: false },
       { remove: "T", insert: "struct S", hasError: true },
-      { remove: "(offsetof)(", insert: "offsetof(", hasError: false },
+      { remove: "(offsetof)(", insert: "offsetof(", hasError: true },
+      { remove: "struct S", insert: "T", hasError: false },
       { remove: ".x)", insert: ".x", hasError: true },
       { remove: ".x;", insert: ".x);", hasError: false },
     ],
@@ -668,7 +563,7 @@ const histories = [
       { remove: "T*p;", insert: "T*p+n;", hasError: false },
       { remove: "T*p+n;", insert: "T p;", hasError: false },
       { remove: "T p;", insert: "T*p;", hasError: false },
-      { remove: "ap,T", insert: "ap,const T *", hasError: false },
+      { remove: "ap,T", insert: "ap,const T *", hasError: true },
       { remove: "ap,const T *", insert: "ap,t+1", hasError: false },
       { remove: "ap,t+1", insert: "ap,T", hasError: false },
       { remove: "sizeof(T[n])", insert: "sizeof(T[])", hasError: false },
@@ -714,16 +609,16 @@ const histories = [
     ],
   },
   {
-    name: "editing an escape switches the entire enclosing call between C and preprocessing tokens",
+    name: "an invalid escape in a nested call requires repair in C code",
     source: 'int i=F(G("a\\n"), y);\nint next;',
     edits: [
       { remove: "\\n", insert: "\\U0010FFFF", hasError: false },
       { remove: "0FFFF", insert: "10000", hasError: false },
-      { remove: "10000", insert: "1000", hasError: false },
+      { remove: "10000", insert: "1000", hasError: true },
       { remove: "1000", insert: "10000", hasError: false },
-      { remove: "\\U00110000", insert: "\\q", hasError: false },
-      { remove: "G(", insert: "int, G(", hasError: false },
-      { remove: "\\q", insert: "\\x41", hasError: false },
+      { remove: "\\U00110000", insert: "\\q", hasError: true },
+      { remove: "G(", insert: "int, G(", hasError: true },
+      { remove: "\\q", insert: "\\x41", hasError: true },
       { remove: "int, G(", insert: "G(", hasError: false },
     ],
   },
@@ -764,7 +659,7 @@ const histories = [
   },
   {
     name: "an edit beyond the first nested openers changes the ownership of the entire section",
-    source: `void f(){if(x)\n${nestedBranches};\n${"#endif\n".repeat(70)}g();}`,
+    source: `void f(){if(x)\n${nestedBranches};\n${"#endif\n".repeat(branchCount)}g();}`,
     edits: [
       { remove: ";\n#endif", insert: "#pragma tail\n#endif", hasError: false },
       { remove: "#pragma tail", insert: "h();", hasError: false },
@@ -827,11 +722,35 @@ const histories = [
     ],
   },
   {
-    name: "adding and removing a star preserves the section in a split declaration",
-    source: "int\n#if V\nconst\n#endif\na;",
+    name: "a conditional case label requires a complete label before the branch",
+    source: "void f(void){switch(x){case 1: do g(); while(y); h();}}",
     edits: [
-      { remove: "int\n", insert: "int *\n", hasError: false },
-      { remove: "int *\n", insert: "int\n", hasError: false },
+      { remove: ": do", insert: "\n#if A\n: do", hasError: true },
+      { remove: "; h", insert: ";\n#endif\n h", hasError: true },
+      { remove: "\n#if A\n:", insert: ":\n#if A\n", hasError: false },
+      { remove: "do g(); while(y)", insert: "g()", hasError: false },
+      { remove: "case 1:", insert: "case", hasError: true },
+      { remove: "g();\n", insert: "1: g();\n", hasError: true },
+      {
+        remove: "case\n#if A\n 1:",
+        insert: "case 1:\n#if A\n",
+        hasError: false,
+      },
+    ],
+  },
+  {
+    name: "a qualifier or size moved into a branch keeps the array bound",
+    source: "int f(int a[static 3], int b);",
+    edits: [
+      { remove: "3]", insert: "\n#if A\n3\n#endif\n]", hasError: false },
+      {
+        remove: "static \n#if A\n",
+        insert: "\n#if A\nstatic ",
+        hasError: false,
+      },
+      { remove: "static 3", insert: "const", hasError: false },
+      { remove: "\n#endif\n]", insert: "\n#endif\n3]", hasError: true },
+      { remove: "\n#if A\nconst\n#endif\n", insert: "const ", hasError: false },
     ],
   },
   {
@@ -952,11 +871,11 @@ const histories = [
     ],
   },
   {
-    name: "a directive after a name can separate members or interrupt a pointer declaration",
+    name: "an interrupted member declaration needs its terminating semicolon",
     source: "struct S { T\n#pragma p\n*x; };",
     edits: [
-      { remove: "*x;", insert: "", hasError: false },
-      { remove: "pragma p", insert: "undef M", hasError: false },
+      { remove: "*x;", insert: "", hasError: true },
+      { remove: "pragma p", insert: "undef M", hasError: true },
       { remove: "};", insert: "*y; };", hasError: false },
     ],
   },

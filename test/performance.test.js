@@ -49,23 +49,6 @@ const cases = [
     scaling: true,
     insert: "V",
   },
-  ...["if (x)", "@"].map((tail) => ({
-    name: `renaming the middle identifier in a series of replacement groups followed by ${tail}`,
-    input(count) {
-      const prefix = "#define M ";
-      const head = "(f(x))";
-      return {
-        source: `${prefix}${head.repeat(count)}(int)+c; ${tail}\nint after;`,
-        startIndex: prefix.length + Math.floor(count / 2) * head.length + 1,
-        deleteCount: 1,
-        child: 0,
-        childCount: 2,
-      };
-    },
-    sizes: regularSizes,
-    scaling: true,
-    insert: "g",
-  })),
   {
     name: "replacing a macro name splice with a space",
     input: repeatedUnit("#define F\\\n(x) x\n", "\\\n"),
@@ -97,42 +80,10 @@ const cases = [
     scaling: true,
     insert: "z",
   },
-  {
-    name: "renaming the innermost token in nested preprocessing groups",
-    input(depth) {
-      const prefix = `#define M ${"(@ ".repeat(depth)}`;
-      return {
-        source: `${prefix}x${")".repeat(depth)}\nint after;\n`,
-        startIndex: prefix.length,
-        deleteCount: 1,
-        child: 0,
-        childCount: 2,
-      };
-    },
-    sizes: [64, 256, 512, 1024],
-    scaling: true,
-    insert: "y",
-  },
-  {
-    name: "renaming the innermost name in nested parentheses that each hold an unresolved run",
-    input(depth) {
-      const prefix = `int a = ${"(1 + (b 1 ".repeat(depth)}`;
-      return {
-        source: `${prefix}x${"))".repeat(depth)};\nint after;\n`,
-        startIndex: prefix.length,
-        deleteCount: 1,
-        child: 0,
-        childCount: 2,
-      };
-    },
-    sizes: [64, 1024],
-    scaling: true,
-    insert: "y",
-  },
   ...[false, true].map((closed) => ({
     name: closed
-      ? "removing the closing brace from a replacement group"
-      : "closing a brace group at the end of a macro replacement list",
+      ? "removing a final brace from a replacement list"
+      : "adding a final brace to a replacement list",
     input(count) {
       const items = Array.from(
         { length: count },

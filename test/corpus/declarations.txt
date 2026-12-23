@@ -1,5 +1,6 @@
 ==================
-Separate function headers and a detached body remain preprocessing tokens
+Separate function headers cannot share a body across branches
+:error
 ==================
 #if A
 int f()
@@ -7,37 +8,9 @@ int f()
 long g()
 #endif
 {return 1;}
-
 ---
 
-(translation_unit
-  (if_section
-    (if_group
-      condition: (pp_tokens
-        (identifier))
-      (pp_tokens
-        (preprocessing_token
-          (identifier))
-        (preprocessing_token
-          (identifier))
-        (pp_group)))
-    (else_group
-      (pp_tokens
-        (preprocessing_token
-          (identifier))
-        (preprocessing_token
-          (identifier))
-        (pp_group)))
-    (endif_line))
-  (pp_tokens
-    (pp_group
-      (preprocessing_token
-        (identifier))
-      (preprocessing_token
-        (pp_number
-          constant: (integer_constant
-            (integer_digits))))
-      (preprocessing_token))))
+
 
 ==================
 An integer declaration owns its specifiers and declarator list

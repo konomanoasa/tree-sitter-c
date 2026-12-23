@@ -71,18 +71,11 @@
 (header_name
   _ @string)
 
-[
-  (identifier
-    [
-      (escape_prefix)
-      (escape_digits)
-    ] @string.escape)
-  (macro_parameter_reference
-    [
-      (escape_prefix)
-      (escape_digits)
-    ] @string.escape)
-]
+(identifier
+  [
+    (escape_prefix)
+    (escape_digits)
+  ] @string.escape)
 
 (defined_expression
   "defined" @keyword.operator
@@ -234,7 +227,6 @@
     "."
     "->"
     ","
-    "#"
   ] @operator)
 
 (pointer
@@ -254,8 +246,6 @@
   (enumerator
     "=" @operator)
 ]
-
-(token_paste_operator) @operator
 
 [
   (primary_expression
@@ -376,12 +366,6 @@
         (identifier_text) @function.call)
     ])
   "(")
-
-(macro_parameter_reference
-  !part) @variable.parameter
-
-(macro_parameter_reference
-  (identifier_text) @variable.parameter)
 
 [
   (control_line

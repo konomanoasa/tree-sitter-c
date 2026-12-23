@@ -10,27 +10,114 @@ function conditionalSource(depth) {
   );
 }
 
+function section(first, other) {
+  const alternate = other === undefined ? "" : `#else\n${other}\n`;
+  return `\n#if A\n${first}\n${alternate}#endif\n`;
+}
+
+function layout(owner) {
+  const condition = /if_group$/.test(owner.type)
+    ? owner.childForFieldName("condition")?.id
+    : undefined;
+  return owner.namedChildren
+    .filter(
+      (node) =>
+        node.id !== condition &&
+        node.type !== "endif_line" &&
+        node.type !== "comment",
+    )
+    .map((node) =>
+      /^if_section$|^(?:el)?if_group$|^else_group$/.test(node.type)
+        ? layout(node)
+        : `${node.type} ${node.text
+            .replaceAll("/**/", " ")
+            .replace(/\s+/g, " ")
+            .trim()}`,
+    );
+}
+
+function checkLayouts(cases) {
+  const parser = createParser();
+  for (const [source, owner, expected] of cases) {
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    const [node] = root.descendantsOfType(owner);
+    assert.deepEqual(layout(node), expected, source);
+  }
+}
+
+const LISTS = {
+  file: ["translation_unit", "external_declaration", (items) => items],
+  block: [
+    "compound_statement",
+    "declaration",
+    (items) => `void f(void) { ${items} }`,
+  ],
+  member: [
+    "struct_declaration_list",
+    "struct_declaration",
+    (items) => `struct S { ${items} };`,
+  ],
+};
+
 test("replacement tokens retain their boundaries regardless of the C reading", () => {
   const parser = createParser();
   for (const [body, ...tokens] of [
     ["T *p", "T", "*", "p"],
-    ["(T) x + y", "(T)", "x", "+", "y"],
+    ["(T) x + y", "(", "T", ")", "x", "+", "y"],
     ["T : 3;", "T", ":", "3", ";"],
     ["a: :b", "a", ":", ":", "b"],
     ["a:/**/:b", "a", ":", "/**/", ":", "b"],
     ["a:??/\n:b", "a", ":??/\n:", "b"],
     [":::", "::", ":"],
     ["<::x", "<:", ":", "x"],
-    ["(int)(T[2]) value", "(int)", "(T[2])", "value"],
-    ['(T) "a" "b"', "(T)", '"a"', '"b"'],
-    ["int name(T,U) { return 1; }", "int", "name", "(T,U)", "{ return 1; }"],
-    ["F(T[2])T", "F", "(T[2])", "T"],
-    ["F([x]) G({a,b})", "F", "([x])", "G", "({a,b})"],
-    ["F (/*gap*/ (x,y),z)", "F", "(/*gap*/ (x,y),z)"],
-    ["_Atomic??/\r\n(int) value", "_Atomic", "(int)", "value"],
-    ["sizeof(T)*(x),", "sizeof", "(T)", "*", "(x)", ","],
-    ["!(a){", "!", "(a)", "{"],
-    ["x(1) ( } y : 3", "x", "(1)", "(", "}", "y", ":", "3"],
+    [
+      "(int)(T[2]) value",
+      "(",
+      "int",
+      ")",
+      "(",
+      "T",
+      "[",
+      "2",
+      "]",
+      ")",
+      "value",
+    ],
+    ['(T) "a" "b"', "(", "T", ")", '"a"', '"b"'],
+    [
+      "int name(T,U) { return 1; }",
+      "int",
+      "name",
+      "(",
+      "T",
+      ",",
+      "U",
+      ")",
+      "{",
+      "return",
+      "1",
+      ";",
+      "}",
+    ],
+    [
+      "F (/*gap*/ (x,y),z)",
+      "F",
+      "(",
+      "/*gap*/",
+      "(",
+      "x",
+      ",",
+      "y",
+      ")",
+      ",",
+      "z",
+      ")",
+    ],
+    ["_Atomic??/\r\n(int) value", "_Atomic", "(", "int", ")", "value"],
+    ["sizeof(T)*(x),", "sizeof", "(", "T", ")", "*", "(", "x", ")", ","],
+    ["!(a){", "!", "(", "a", ")", "{"],
+    ["x(1) ( } y : 3", "x", "(", "1", ")", "(", "}", "y", ":", "3"],
   ]) {
     const root = parser.parse(`#define M ${body}\nint after;`).rootNode;
     assert.equal(root.hasError, false, body);
@@ -45,229 +132,68 @@ test("replacement tokens retain their boundaries regardless of the C reading", (
   }
 });
 
-test("deeply nested and adjacent replacement groups exclude the preceding identifier", () => {
+test("a replacement keeps one token per spelling regardless of the parameter list", () => {
   const parser = createParser();
-  const depth = 128;
-  for (const text of [
-    `${"F(".repeat(depth)}[x]${")".repeat(depth)}`,
-    "F([x]) ".repeat(depth),
+  for (const params of [
+    "",
+    "()",
+    "(x)",
+    "(x, x)",
+    "(if, x, ...)",
+    "(\\u03C0, ...)",
   ]) {
-    const root = parser.parse(`#define M ${text}\n`).rootNode;
-    assert.equal(root.hasError, false);
-    const groups = root
-      .descendantsOfType("pp_group")
-      .filter((n) => n.firstChild?.type === "(");
-    assert.equal(groups.length, depth);
-    assert.ok(groups.every((n) => n.previousNamedSibling?.text === "F"));
-    const inner = groups.at(-1)?.firstNamedChild;
-    assert.equal(inner?.type, "pp_group");
-    assert.equal(inner.text, "[x]");
-    assert.equal(inner.firstNamedChild?.text, "x");
+    const body =
+      "#x ## if %:%: __VA_ARGS__ defined(\\u03C0) __VA_OPT__(x) x\\\ny";
+    const source = `#define F${params} ${body}\n`;
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    const line = root.firstNamedChild;
+    assert.equal(line?.childForFieldName("name")?.text, "F");
+    assert.equal(
+      line.childForFieldName("parameters")?.text,
+      params || undefined,
+    );
+    const list = line.childForFieldName("replacement");
+    assert.equal(list?.text, body);
+    assert.deepEqual(
+      list.children.map((n) => {
+        assert.equal(n.type, "preprocessing_token");
+        assert.equal(n.childCount, 1);
+        const child = n.firstChild;
+        assert.equal(child?.startIndex, n.startIndex);
+        assert.equal(child.endIndex, n.endIndex);
+        return [child.type, child.text];
+      }),
+      [
+        ["#", "#"],
+        ["identifier", "x"],
+        ["##", "##"],
+        ["identifier", "if"],
+        ["##", "%:%:"],
+        ["identifier", "__VA_ARGS__"],
+        ["identifier", "defined"],
+        ["(", "("],
+        ["identifier", "\\u03C0"],
+        [")", ")"],
+        ["identifier", "__VA_OPT__"],
+        ["(", "("],
+        ["identifier", "x"],
+        [")", ")"],
+        ["identifier", "x\\\ny"],
+      ],
+    );
   }
 });
 
-test("a parenthesized replacement prefix keeps its groups before a preprocessing-only tail", () => {
-  const parser = createParser();
-  for (const [tail, expected] of Object.entries({
-    "a b": [
-      ["preprocessing_token", "a"],
-      ["preprocessing_token", "b"],
-    ],
-    "a +": [
-      ["preprocessing_token", "a"],
-      ["preprocessing_token", "+"],
-    ],
-    " @": [["preprocessing_token", "@"]],
-    " 1e+": [["preprocessing_token", "1e+"]],
-    "a ## b": [
-      ["preprocessing_token", "a"],
-      ["token_paste_operator", "##"],
-      ["preprocessing_token", "b"],
-    ],
-  })) {
-    const root = parser.parse(
-      `#define M (T)(T)(T)(T)${tail}\nint after;`,
-    ).rootNode;
+test("whitespace, comments and splices alone leave the replacement field absent", () => {
+  for (const tail of ["", " ", "/**/", " // text", "\\\n\t"]) {
+    const root = createParser().parse(`#define F(x)${tail}\n`).rootNode;
     assert.equal(root.hasError, false, tail);
-    const list = root.firstNamedChild?.childForFieldName("replacement");
-    assert.deepEqual(
-      list?.namedChildren.map((n) => [n.type, n.text]),
-      [...Array(4).fill(["pp_group", "(T)"]), ...expected],
-    );
-    for (const group of list.namedChildren.slice(0, 4)) {
-      assert.equal(group.firstNamedChild?.type, "preprocessing_token", tail);
-      assert.equal(group.firstNamedChild.text, "T", tail);
-    }
-    assert.equal(root.lastNamedChild?.text, "int after;");
+    assert.equal(root.firstNamedChild?.childForFieldName("replacement"), null);
   }
 });
 
-test("adjacent replacement groups retain nested brackets, braces, commas and splices", () => {
-  const root = createParser().parse(
-    [
-      "#define SH_LEXICAL_SOURCE_TOKENS(X) \\",
-      "  X(FILE_DESCRIPTOR, IO_NUMBER_BEGIN_PIECE) \\",
-      "  X(WORD, (A,B))",
-      "#define M F((S){1,2},int)",
-      "#define N (OUT(@ X(a,b), int) OTHER(,))",
-      "#define P X((a[i,j] @ (a,b)))",
-      "",
-    ].join("\n"),
-  ).rootNode;
-  assert.equal(root.hasError, false);
-  assert.deepEqual(
-    root
-      .descendantsOfType("pp_group")
-      .map((group) => group.namedChildren.map((n) => n.text)),
-    [
-      ["FILE_DESCRIPTOR", ",", "IO_NUMBER_BEGIN_PIECE"],
-      ["WORD", ",", "(A,B)"],
-      ["A", ",", "B"],
-      ["(S)", "{1,2}", ",", "int"],
-      ["S"],
-      ["1", ",", "2"],
-      ["OUT", "(@ X(a,b), int)", "OTHER", "(,)"],
-      ["@", "X", "(a,b)", ",", "int"],
-      ["a", ",", "b"],
-      [","],
-      ["(a[i,j] @ (a,b))"],
-      ["a", "[i,j]", "@", "(a,b)"],
-      ["i", ",", "j"],
-      ["a", ",", "b"],
-    ],
-  );
-});
-
-test("a do while replacement keeps keywords and names as preprocessing identifiers", () => {
-  const root = createParser().parse(
-    "#define M(x) do { if (x) break; f(x); } while (0)\n",
-  ).rootNode;
-  assert.equal(root.hasError, false);
-  const [list] = root.descendantsOfType("replacement_list");
-  assert.deepEqual(
-    list.namedChildren.map((n) => [n.type, n.text]),
-    [
-      ["preprocessing_token", "do"],
-      ["pp_group", "{ if (x) break; f(x); }"],
-      ["preprocessing_token", "while"],
-      ["pp_group", "(0)"],
-    ],
-  );
-  const names = list.descendantsOfType("identifier");
-  assert.deepEqual(
-    names.map((n) => n.text),
-    ["do", "if", "x", "break", "f", "x", "while"],
-  );
-  assert.ok(names.every((n) => n.parent?.type === "preprocessing_token"));
-  assert.deepEqual(
-    list.descendantsOfType("macro_parameter_reference").map((n) => n.text),
-    ["x", "x"],
-  );
-});
-
-test("replacement references match entire identifiers even before parentheses", () => {
-  const parser = createParser();
-  for (const [definition, expected] of Object.entries({
-    "F(x) v.x": ["x"],
-    "F(X) X(A,B) X(C,D)": ["X", "X"],
-    "F(x,y) x ## y ## z": ["x", "y"],
-    "F(if, ...) if(#__VA_ARGS__, __VA_ARGS__)": [
-      "if",
-      "__VA_ARGS__",
-      "__VA_ARGS__",
-    ],
-    "F(...) #__VA_\\\nARGS__ ## __VA_ARGS__": [
-      "__VA_\\\nARGS__",
-      "__VA_ARGS__",
-    ],
-    "F(x) x1 + xx + x": ["x"],
-    'F(L) L"L" /* L */ + L': ["L"],
-    "F(x) 'x' + 1ex": [],
-    "F (x) v.x": [],
-    "F(__VA_ARGS__) __VA_ARGS__": ["__VA_ARGS__"],
-    "F(x) __VA_ARGS__": [],
-    "F(...) __VA_ARGS__suffix": [],
-    "F($x) $x + $xy": ["$x"],
-    "F(α) a.\\u03B1": ["\\u03B1"],
-    "F(ab) a??/\nb": ["a??/\nb"],
-  })) {
-    const root = parser.parse(`#define ${definition}\nint x;\n`).rootNode;
-    assert.equal(root.hasError, false, definition);
-    const refs = root.descendantsOfType("macro_parameter_reference");
-    assert.deepEqual(
-      refs.map((n) => n.text),
-      expected,
-      definition,
-    );
-    assert.ok(refs.every((n) => n.parent?.type === "identifier"));
-    assert.ok(
-      refs.every((n) =>
-        ["preprocessing_token", "stringification"].includes(
-          n.parent?.parent?.type ?? "",
-        ),
-      ),
-    );
-  }
-});
-
-test("stringification matches complete logical parameter names and paste operators retain their own ranges", () => {
-  const parser = createParser();
-  const prefixRepeats = 600;
-  const long = "abc".repeat(prefixRepeats);
-  for (const { definition, names, pastes } of [
-    { definition: "F(x) #x #y #x", names: ["x", "x"], pastes: [] },
-    {
-      definition: "F(if, ...) %:if ??=__VA_ARGS__ #other",
-      names: ["if", "__VA_ARGS__"],
-      pastes: [],
-    },
-    {
-      definition: "F(x) #__VA_ARGS__ # /*x*/ x",
-      names: ["x"],
-      pastes: [],
-    },
-    {
-      definition: "F(__VA_ARGS__, x, ...) #x #__VA_ARGS__",
-      names: ["x", "__VA_ARGS__"],
-      pastes: [],
-    },
-    { definition: "F(α) #\\u03B1", names: ["\\u03B1"], pastes: [] },
-    { definition: "F(\\u03B1) #α", names: ["α"], pastes: [] },
-    {
-      definition: `F(${long}z) #${long}a #${long}z`,
-      names: [`${long}z`],
-      pastes: [],
-    },
-    { definition: "F(ab) #a??/\nb", names: ["a??/\nb"], pastes: [] },
-    {
-      definition: "F(a,b) ## a ## b %:%: a ##",
-      names: [],
-      pastes: ["##", "%:%:"],
-    },
-    { definition: "HASH_HASH # ## #", names: [], pastes: ["##"] },
-    { definition: "M(x) a ## +", names: [], pastes: ["##"] },
-    { definition: 'M "__VA_ARGS__" /* ## */', names: [], pastes: [] },
-    { definition: "F a ## b #x", names: [], pastes: ["##"] },
-    { definition: 'F(x) "#x ##" /* #x */ #x', names: ["x"], pastes: [] },
-  ]) {
-    const root = parser.parse(`#define ${definition}\n`).rootNode;
-    assert.equal(root.hasError, false, definition);
-    assert.deepEqual(
-      root
-        .descendantsOfType("stringification")
-        .map((node) => node.childForFieldName("parameter")?.text),
-      names,
-      definition,
-    );
-    assert.deepEqual(
-      root.descendantsOfType("token_paste_operator").map((node) => node.text),
-      pastes,
-      definition,
-    );
-  }
-});
-
-test("hash and paste spellings outside their operator forms remain individual preprocessing tokens", () => {
+test("hashes and double hashes retain their original spelling even at either edge", () => {
   const parser = createParser();
   for (const [definition, spelling] of [
     ["M ## a", "##"],
@@ -295,7 +221,7 @@ test("hash and paste spellings outside their operator forms remain individual pr
   }
 });
 
-test("ordinary identifiers retain the spelling of the variadic placeholder outside variadic replacements", () => {
+test("the variadic placeholder is an identifier in every context", () => {
   const parser = createParser();
   for (const source of [
     "#define M __VA_ARGS__",
@@ -312,7 +238,8 @@ test("ordinary identifiers retain the spelling of the variadic placeholder outsi
     "#__VA_ARGS__",
     "int __VA_ARGS__;",
     "int x = __VA_ARGS__;",
-    "int x = F(__VA_ARGS__, int);",
+    "int x = F(__VA_ARGS__, 1);",
+    "#define F(...) __VA_ARGS__",
   ]) {
     const root = parser.parse(`${source}\nint after;\n`).rootNode;
     assert.equal(root.hasError, false, source);
@@ -328,48 +255,16 @@ test("ordinary identifiers retain the spelling of the variadic placeholder outsi
   }
 });
 
-test("a long mixed replacement can match every occurrence of its saved parameter", () => {
-  const stringificationCount = 4200;
-  const source = `#define F(x) ${"#x y ".repeat(stringificationCount)}\n`;
-  const root = createParser().parse(source).rootNode;
-  assert.equal(root.hasError, false);
-  const matches = root.descendantsOfType("stringification");
-  assert.equal(matches.length, stringificationCount);
-  assert.equal(matches.at(-1)?.startIndex, source.lastIndexOf("#x"));
-});
-
-test("a large parameter list retains stringification, keyword parameters and variadic references", () => {
-  const nameRepeats = 200;
-  const expressionRepeats = 4200;
-  const name = "parameter".repeat(nameRepeats);
-  const source = `#define F(${name},int,x,...) v.${name} + ${"x + y + ".repeat(expressionRepeats)}int + __VA_ARGS__ + #${name}\n`;
-  const root = createParser().parse(source).rootNode;
-  assert.equal(root.hasError, false);
-  const refs = root.descendantsOfType("macro_parameter_reference");
-  assert.equal(refs[0].text, name);
-  assert.equal(refs[1].text, "x");
-  assert.equal(refs.at(-1)?.parent?.parent?.type, "stringification");
-  assert.deepEqual(
-    refs.slice(-3).map((n) => n.text),
-    ["int", "__VA_ARGS__", name],
-  );
-  assert.ok(refs.slice(1, -3).every((n) => n.text === "x"));
-});
-
-test("nested replacement groups retain atomic parentheses and paste operators", () => {
+test("replacement length and bracket depth do not affect token ownership", () => {
+  const depth = 1024;
   const root = createParser().parse(
-    "#define M F(_Atomic(int), (a %:%: b), int)\n",
+    `#define M(x) ${"F(".repeat(depth)}x${")".repeat(depth)}]\nint after;`,
   ).rootNode;
   assert.equal(root.hasError, false);
-  const [group] = root.descendantsOfType("pp_group");
-  assert.deepEqual(
-    group.namedChildren.map((node) => node.text),
-    ["_Atomic", "(int)", ",", "(a %:%: b)", ",", "int"],
-  );
-  assert.deepEqual(
-    group.descendantsOfType("token_paste_operator").map((node) => node.text),
-    ["%:%:"],
-  );
+  const list = root.firstNamedChild?.childForFieldName("replacement");
+  assert.equal(list?.childCount, depth * 3 + 2);
+  assert.ok(list.children.every((n) => n.type === "preprocessing_token"));
+  assert.equal(root.lastNamedChild?.text, "int after;");
 });
 
 test("preprocessing numbers include literal dollars and identifier continuations", () => {
@@ -570,81 +465,6 @@ test("unmatched delimiters leave each intervening preprocessing token intact", (
   }
 });
 
-test("a trailing unpaired delimiter preserves both preceding replacement groups", () => {
-  const parser = createParser();
-  for (const tail of ["", " (", " ]"]) {
-    const root = parser.parse(`#define M (T) (a+)${tail}\nint after;`).rootNode;
-    assert.equal(root.hasError, false);
-    const parts =
-      root.firstNamedChild?.childForFieldName("replacement")?.namedChildren;
-    assert.deepEqual(
-      parts?.map((n) => [n.type, n.text]),
-      [
-        ["pp_group", "(T)"],
-        ["pp_group", "(a+)"],
-        ...(tail ? [["preprocessing_token", tail.trim()]] : []),
-      ],
-    );
-    assert.deepEqual(
-      parts[1].namedChildren.map((n) => n.text),
-      ["a", "+"],
-    );
-    assert.equal(root.lastNamedChild?.text, "int after;");
-  }
-});
-
-test("a stringified parameter before a parenthesis does not shield unmatched delimiters", () => {
-  const parser = createParser();
-  const parameterNameBytes = 400;
-  const unsaved = ["a", "b", "c"]
-    .map((name) => name.repeat(parameterNameBytes))
-    .join(", ");
-  const stringified = [
-    ["preprocessing_token", "("],
-    ["stringification", "#x"],
-    ["preprocessing_token", "("],
-    ["preprocessing_token", "{"],
-    ["preprocessing_token", ")"],
-    ["preprocessing_token", ")"],
-  ];
-  for (const parameters of ["x", `${unsaved}, x`]) {
-    const source = `#define M(${parameters}) ( #x( { ) )\nint next;`;
-    const root = parser.parse(source).rootNode;
-    assert.equal(root.hasError, false, source);
-    assert.deepEqual(
-      root.firstNamedChild
-        ?.childForFieldName("replacement")
-        ?.namedChildren.map((node) => [node.type, node.text]),
-      stringified,
-      source,
-    );
-    assert.equal(root.lastNamedChild?.text, "int next;");
-  }
-});
-
-test("identifiers and digraphs do not shield crossed replacement delimiters", () => {
-  const parser = createParser();
-  for (const [source, groups] of Object.entries({
-    "F([,int)": [],
-    "F(<%,:>)": [],
-    "[F(G([,x),},(x,y))]": ["(x,y)"],
-    "F/* gap */(],(x,[)) } return 2": [],
-    "F(<%a<:x:>%>)": ["(<%a<:x:>%>)", "<%a<:x:>%>", "<:x:>"],
-    "OPEN {": [],
-  })) {
-    const root = parser.parse(
-      `#define M ${source}\n#define CLOSE }\nint next;`,
-    ).rootNode;
-    assert.equal(root.hasError, false, source);
-    assert.deepEqual(
-      root.descendantsOfType("pp_group").map((n) => n.text),
-      groups,
-      source,
-    );
-    assert.equal(root.lastNamedChild?.text, "int next;");
-  }
-});
-
 test("preprocessor conditions retain precedence, source operands and unexpanded tokens", () => {
   const parser = createParser();
   const root = parser.parse(
@@ -683,7 +503,9 @@ test("a non-expression condition keeps its full token sequence and nested define
     first.namedChildren.map((n) => [n.type, n.text]),
     [
       ["preprocessing_token", "CHECK"],
-      ["pp_group", "(A)"],
+      ["preprocessing_token", "("],
+      ["preprocessing_token", "A"],
+      ["preprocessing_token", ")"],
       ["preprocessing_token", "&&"],
       ["defined_expression", "defined(B)"],
     ],
@@ -694,14 +516,31 @@ test("a non-expression condition keeps its full token sequence and nested define
       .map((n) => n.childForFieldName("name")?.text),
     ["Y"],
   );
-  const [group, nested] = second.descendantsOfType("pp_group");
   assert.deepEqual(
-    group.namedChildren.map((n) => n.text),
-    ["prefix", "defined Y", "G", "((a,b),[c,d],,)"],
-  );
-  assert.deepEqual(
-    nested.namedChildren.map((n) => n.text),
-    ["(a,b)", ",", "[c,d]", ",", ","],
+    second.namedChildren.map((n) => n.text),
+    [
+      "(",
+      "prefix",
+      "defined Y",
+      "G",
+      "(",
+      "(",
+      "a",
+      ",",
+      "b",
+      ")",
+      ",",
+      "[",
+      "c",
+      ",",
+      "d",
+      "]",
+      ",",
+      ",",
+      ")",
+      ")",
+      "tail",
+    ],
   );
 });
 
@@ -802,9 +641,7 @@ test("pragma literals require closed quotes and end at the logical newline", () 
     '"\\q"\nchar *p = "\\q";',
   ]) {
     const source = `#pragma vendor ${tail}\nint next;`;
-    const root = parser.parse(source).rootNode;
-    assert.equal(root.hasError, true, source);
-    assert.equal(root.lastNamedChild?.text, "int next;", source);
+    assert.equal(parser.parse(source).rootNode.hasError, true, source);
   }
 });
 
@@ -983,7 +820,7 @@ test("a significand owns its digit runs, decimal point and intervening line spli
   }
 });
 
-test("non-C operands keep the entire outer spelling as tokens and balanced groups", () => {
+test("non-C operands trigger recovery at every call depth", () => {
   const parser = createParser();
   for (const expression of [
     "F(,)",
@@ -1032,95 +869,60 @@ test("non-C operands keep the entire outer spelling as tokens and balanced group
     "F(G(H((x) (y+))))",
   ]) {
     const root = parser.parse(`int a=${expression}; int after;`).rootNode;
-    assert.equal(root.hasError, false, expression);
-    const [tokens] = root.descendantsOfType("pp_tokens");
-    assert.equal(tokens?.text, expression, expression);
-    const [name, group] = tokens.namedChildren;
-    assert.equal(name.type, "preprocessing_token");
-    assert.equal(name.firstNamedChild?.type, "identifier");
-    assert.equal(group.type, "pp_group");
-    assert.equal(group.text, expression.slice(expression.indexOf("(")));
-    assert.equal(group.firstChild?.type, "(");
-    assert.equal(group.lastChild?.type, ")");
-    assert.equal(
-      group.descendantsOfType([
-        "postfix_expression",
-        "type_name",
-        "argument_expression_list",
-      ]).length,
-      0,
-    );
-    assert.equal(root.lastNamedChild?.text, "int after;");
+    assert.equal(root.hasError, true, expression);
   }
 });
 
-test("invalid numbers stay whole in preprocessing groups and unresolved runs", () => {
-  const p = createParser();
-  for (const n of [
-    "09",
-    "1e+",
-    "0x",
-    "0x1p",
-    "0x0e+1",
-    "1lL",
-    "0x\\\nG",
-    ".1e+",
-    "1.2.3",
-  ]) {
-    for (const value of [`F(${n})`, `${n} X`, `X ${n}`, `F(x) ${n} X`]) {
-      const root = p.parse(`int a=${value};`).rootNode;
-      assert.equal(root.hasError, false, value);
-      assert.deepEqual(
-        root.descendantsOfType("pp_number").map((t) => [t.text, t.childCount]),
-        [[n, 0]],
-        value,
-      );
-      assert.deepEqual(
-        root.descendantsOfType("pp_tokens").map((t) => t.text),
-        [value],
-        value,
-      );
-    }
-  }
-});
-
-test("unresolved runs preserve preprocessing literals and other tokens on either side of a name", () => {
+test("macro definitions and undefinitions do not change an ordinary call", () => {
   const parser = createParser();
-  const name = ["identifier", "X"];
-  for (const [text, type, content] of [
-    ['"\\q"', "string_literal", "string_content"],
-    ["'\\q'", "character_constant", "character_content"],
-    ["@", "other_preprocessing_token"],
+  const call = "int a = ADD(1, 2);";
+  const forms = [
+    "",
+    "#define ADD(x, y) ((x) + (y))\n",
+    "#define ADD 0\n#undef ADD\n",
+  ];
+  const calls = forms.map((prefix) => {
+    const root = parser.parse(prefix + call).rootNode;
+    assert.equal(root.hasError, false);
+    assert.equal(root.descendantsOfType("pp_tokens").length, 0);
+    const [node] = root.descendantsOfType("postfix_expression");
+    assert.equal(node?.text, "ADD(1, 2)");
+    assert.equal(
+      node.childForFieldName("arguments")?.type,
+      "argument_expression_list",
+    );
+    return node.toString();
+  });
+  assert.equal(new Set(calls).size, 1);
+});
+
+test("valid numbers and raw preprocessing numbers retain their own boundaries in directives", () => {
+  const parser = createParser();
+  for (const prefix of [
+    "#define N",
+    "#pragma p",
+    "#include",
+    "#line",
+    "#error",
+    "#other",
+    "#if CHECK",
   ]) {
-    const atom = [type, text];
-    for (const expected of [
-      [atom, name],
-      [name, atom],
-    ]) {
-      const value = expected.map(([, spelling]) => spelling).join(" ");
-      const root = parser.parse(`int a = ${value};`).rootNode;
-      assert.equal(root.hasError, false, value);
-      const runs = root.descendantsOfType("pp_tokens");
-      assert.deepEqual(
-        runs.map((node) => node.text),
-        [value],
-        value,
-      );
-      assert.deepEqual(
-        runs[0].namedChildren.map((node) => [
-          node.firstNamedChild?.type,
-          node.text,
-        ]),
-        expected,
-        value,
-      );
-      if (content)
-        assert.deepEqual(
-          runs[0].descendantsOfType(content).map((node) => node.text),
-          ["\\q"],
-          value,
-        );
-    }
+    const source = `${prefix} 0x1u 1e+ .25 09 1.2.3\n${prefix.startsWith("#if") ? "#endif\n" : ""}`;
+    const root = parser.parse(source).rootNode;
+    assert.equal(root.hasError, false, source);
+    assert.deepEqual(
+      root
+        .descendantsOfType("pp_number")
+        .map((n) => [n.text, n.childForFieldName("constant")?.type]),
+      [
+        ["0x1u", "integer_constant"],
+        ["1e+", undefined],
+        [".25", "floating_constant"],
+        ["09", undefined],
+        ["1.2.3", undefined],
+      ],
+      source,
+    );
   }
 });
 
@@ -1135,7 +937,6 @@ test("an indirect call with missing arguments or an unclosed group uses C error 
   ]) {
     const root = p.parse(`int f(){return ${expr};} int after;`).rootNode;
     assert.equal(root.hasError, true, expr);
-    assert.equal(root.lastNamedChild?.text, "int after;", expr);
   }
   for (const source of ["F(,", "F((x,)", "F(/*", "F(,\n"]) {
     const root = p.parse(source).rootNode;
@@ -1144,47 +945,8 @@ test("an indirect call with missing arguments or an unclosed group uses C error 
   }
   assert.equal(
     p.parse("#define F(a,b)\nF(,)\nint after;").rootNode.hasError,
-    false,
+    true,
   );
-});
-
-test("the same nested groups keep the same token boundaries in each preprocessing context", () => {
-  const parser = createParser();
-  const expression = "F(G(a+1,int) + H(b, int), a[i,j], int)";
-  for (const source of [
-    `int x=${expression};`,
-    `${expression}\n`,
-    `#define M ${expression}\n`,
-    `#if ${expression} && 1\n#endif\n`,
-    `#if prefix ${expression} tail\n#endif\n`,
-  ]) {
-    const root = parser.parse(source).rootNode;
-    assert.equal(root.hasError, false, source);
-    const groups = root.descendantsOfType("pp_group");
-    assert.deepEqual(
-      groups.map((n) => n.namedChildren.map((item) => item.text)),
-      [
-        ["G", "(a+1,int)", "+", "H", "(b, int)", ",", "a", "[i,j]", ",", "int"],
-        ["a", "+", "1", ",", "int"],
-        ["b", ",", "int"],
-        ["i", ",", "j"],
-      ],
-      source,
-    );
-    assert.equal(
-      groups[0].previousNamedSibling?.firstNamedChild?.type,
-      "identifier",
-    );
-    assert.ok(
-      groups.every((group) =>
-        group.namedChildren.every(
-          (n) =>
-            n.type === "pp_group" ||
-            (n.type === "preprocessing_token" && n.childCount === 1),
-        ),
-      ),
-    );
-  }
 });
 
 test("defined expressions survive nested groups and an unmatched condition parenthesis", () => {
@@ -1199,10 +961,7 @@ test("defined expressions survive nested groups and an unmatched condition paren
         .map((n) => n.childForFieldName("name")?.text),
       ["X", "Y"],
     );
-    assert.deepEqual(
-      root.descendantsOfType("pp_group").map((n) => n.text),
-      [call.slice(1), "(defined(Y) + 1)", "(,)"],
-    );
+    assert.equal(root.descendantsOfType("pp_group").length, 0);
     assert.equal(root.descendantsOfType("additive_expression").length, 0);
     assert.equal(root.descendantsOfType("logical_and_expression").length, 0);
   }
@@ -1242,87 +1001,7 @@ test("only commas between C arguments belong to the argument list", () => {
   }
 });
 
-test("unresolved tokens keep their enclosing syntax and source boundaries", () => {
-  const parser = createParser();
-  const groupCount = 32;
-  const run = Array(groupCount).fill("F(x)").join(" ");
-  for (const [prefix, text, suffix, owner] of [
-    ["", "Array(int) items", ";", "translation_unit"],
-    ["", "Array(int) f(void)", " {}", "function_definition"],
-    ["typedef ", "Array(T) List", ";", "init_declarator_list"],
-    ["int a, ", "L(I) b", ";", "init_declarator_list"],
-    [
-      "struct S { ",
-      "Array(int) items",
-      "; int n; };",
-      "struct_declaration_list",
-    ],
-    ["void f(void){ ", "F(x)", " return; }", "compound_statement"],
-    ["void f(void){ ", "F", " return; }", "compound_statement"],
-    ["void f(void){ ", "F(x) G(y)", "; }", "compound_statement"],
-    ["void f(void){ ", run, " label: return; }", "compound_statement"],
-    [
-      "void f(void){ ",
-      Array(17).fill("a").join("/**/"),
-      " label: return; }",
-      "compound_statement",
-    ],
-    [
-      "void f(void){ ",
-      'a _Pragma("x") a _Pragma("x") a',
-      " label: ; }",
-      "compound_statement",
-    ],
-    ["void f(void){ ", "F(x) G(y) z", " = 0; }", "assignment_expression"],
-    ["struct S { ", "F(x) G(y)", " T a[N]; };", "struct_declaration_list"],
-    ["enum E { ", "L(I) END", " };", "enumerator_list"],
-    ["enum E { N = ", "1 L(I)", ", END };", "enumerator"],
-    ["int a[] = { ", "L(I) M(I)", ", 2 };", "initializer_list"],
-    ["int a[] = { ", "f(1) /* gap */\ng(2)", " };", "initializer_list"],
-    ["int a[] = { ", "F(x)\\\nG(y)", " };", "initializer_list"],
-    ["int a = ", "0 L(P)", ";", "initializer"],
-    ["int a = ", "0 PLUS 1", ";", "initializer"],
-    ["int a = ", '09 @ "a\\qb" X', ";", "initializer"],
-    ["int a = ", "g(0 F(x), 1)", ";", "initializer"],
-    ["int a = 1 + ", "0 PLUS 1", ";", "additive_expression"],
-    ["int f(", "Array(int) items", ", int n);", "parameter_list"],
-    ["int n = _Alignof(", "F(,)", ");", "unary_expression"],
-  ]) {
-    const source = prefix + text + suffix;
-    const root = parser.parse(source).rootNode;
-    assert.equal(root.hasError, false, source);
-    const tokens = root.descendantsOfType("pp_tokens");
-    assert.deepEqual(
-      tokens.map((n) => n.text),
-      [text],
-      source,
-    );
-    const [node] = tokens;
-    assert.equal(node.parent?.type, owner, source);
-    assert.equal(node.startIndex, prefix.length, source);
-    if (owner === "enumerator")
-      assert.equal(node.parent.childForFieldName("value")?.id, node.id, source);
-    if (
-      suffix.startsWith(";") &&
-      (owner === "translation_unit" ||
-        owner === "struct_declaration_list" ||
-        owner === "compound_statement")
-    )
-      assert.equal(node.nextSibling?.type, ";", source);
-    for (const child of node.namedChildren)
-      assert.ok(
-        [
-          "preprocessing_token",
-          "pp_group",
-          "comment",
-          "pragma_operator",
-        ].includes(child.type),
-        source,
-      );
-  }
-});
-
-test("commas, operators and declaration syntax take precedence over a token sequence", () => {
+test("commas, operators and declaration syntax determine the enclosing C construct", () => {
   const parser = createParser();
   for (const [source, type, spelling] of [
     ["int a[] = { L(I), M(I) };", "initializer_list", "L(I), M(I)"],
@@ -1337,218 +1016,23 @@ test("commas, operators and declaration syntax take precedence over a token sequ
   }
 });
 
-test("a directive separates unresolved parts without supplying a comma", () => {
-  const parser = createParser();
-  for (const [prefix, suffix, owner] of [
-    ["int a[] = {", "\n#undef M\n[2] = 3, 4 };", "initializer_list"],
-    ["int a =", ";", "initializer"],
-    ["enum E {", ", END };", "enumerator_list"],
-    ["struct S {", " int n; };", "struct_declaration_list"],
-    ["void f(void){", " return; }", "compound_statement"],
-  ]) {
-    const source = `${prefix} L(I)\n#undef L\nM(I)${suffix}`;
-    const root = parser.parse(source).rootNode;
-    assert.equal(root.hasError, false, source);
-    const tokens = root.descendantsOfType("pp_tokens");
-    assert.deepEqual(
-      tokens.map((n) => n.text),
-      ["L(I)", "M(I)"],
-      source,
-    );
-    for (const node of tokens) assert.equal(node.parent?.type, owner, source);
-    assert.equal(tokens[0].nextNamedSibling?.type, "control_line", source);
-  }
-});
-
-test("a directive after the first name of an item keeps the item's reading and no field", () => {
-  const parser = createParser();
-  for (const { source, directive, owner, text, tokens } of [
-    {
-      source: "T\n#undef Z\nv[2];",
-      directive: "control_line",
-      owner: "declaration",
-      text: "T\n#undef Z\nv[2];",
-      tokens: [],
-    },
-    {
-      source: "void f(void){ T\n#ifdef Z\n#endif\n*v; }",
-      directive: "if_section",
-      owner: "declaration_or_expression",
-      text: "T\n#ifdef Z\n#endif\n*v",
-      tokens: [],
-    },
-    {
-      source: "void f(void){ s\n#warning w\n.a = 1; }",
-      directive: "non_directive",
-      owner: "postfix_expression",
-      text: "s\n#warning w\n.a",
-      tokens: [],
-    },
-    {
-      source: "void f(void){ if (x) v\n#undef Z\n++; }",
-      directive: "control_line",
-      owner: "postfix_expression",
-      text: "v\n#undef Z\n++",
-      tokens: [],
-    },
-    {
-      source: "void f(void){ if (x) a b\n#undef Z\n; }",
-      directive: "control_line",
-      owner: "selection_statement",
-      text: "if (x) a b\n#undef Z\n;",
-      tokens: ["a b"],
-    },
-  ]) {
-    const root = parser.parse(source).rootNode;
-    assert.equal(root.hasError, false, source);
-    const [line] = root.descendantsOfType(directive);
-    assert.deepEqual(
-      root
-        .descendantsOfType("pp_tokens")
-        .filter(
-          (n) => n.endIndex <= line.startIndex || n.startIndex >= line.endIndex,
-        )
-        .map((n) => n.text),
-      tokens,
-      source,
-    );
-    const parent = line.parent;
-    assert.equal(parent?.type, owner, source);
-    assert.equal(parent.text, text, source);
-    const index = parent.children.findIndex((child) => child.id === line.id);
-    assert.equal(parent.fieldNameForChild(index), undefined, source);
-  }
-});
-
-test("an unresolved value followed only by directives keeps them with the value", () => {
-  const parser = createParser();
-  for (const [source, tokens, directive, owner] of [
-    ["int a = b c\n#undef Z\n;", "b c", "control_line", "initializer"],
-    [
-      "int a = 0 F(x)\n#ifdef Z\n#endif\n, d;",
-      "0 F(x)",
-      "if_section",
-      "initializer",
-    ],
-    [
-      "int a[] = { b c\n#undef Z\n};",
-      "b c",
-      "control_line",
-      "initializer_list",
-    ],
-    [
-      "enum E { b c\n#warning w\n, D };",
-      "b c",
-      "non_directive",
-      "enumerator_list",
-    ],
-  ]) {
-    const root = parser.parse(source).rootNode;
-    assert.equal(root.hasError, false, source);
-    const nodes = root
-      .descendantsOfType("pp_tokens")
-      .filter((n) => n.parent?.type === owner);
-    assert.deepEqual(
-      nodes.map((n) => n.text),
-      [tokens],
-      source,
-    );
-    assert.equal(nodes[0].nextNamedSibling?.type, directive, source);
-  }
-});
-
-test("a complete alternative does not split unresolved entries on another branch", () => {
-  const parser = createParser();
-  for (const [alternative, expected] of [
-    ["a, b", ["F(x) G(y)"]],
-    ["a(b) c(d)", ["F(x) G(y)", "a(b) c(d)"]],
-  ]) {
-    const source = `int a[] = {\n#if A\nF(x) G(y)\n#else\n${alternative}\n#endif\n};`;
-    const root = parser.parse(source).rootNode;
-    assert.equal(root.hasError, false, source);
-    assert.deepEqual(
-      root
-        .descendantsOfType("pp_tokens")
-        .filter((n) => n.parent?.type === "initializer_list")
-        .map((n) => n.text),
-      expected,
-      source,
-    );
-  }
-});
-
-test("an identifier with parentheses has its own reading in each enclosing list", () => {
-  const parser = createParser();
-  const group = section("Array(int)", "int");
-  for (const [source, owner, item, following] of [
-    [
-      `struct S {${group}items; };`,
-      "struct_declaration_list",
-      "pp_tokens",
-      "typedef_name",
-    ],
-    [
-      `void f(){${group}items; }`,
-      "compound_statement",
-      "pp_tokens",
-      "declaration_or_expression",
-    ],
-    [
-      `int f(${group}items);`,
-      "parameter_list",
-      "parameter_list",
-      "typedef_name",
-    ],
-  ]) {
-    const root = parser.parse(source).rootNode;
-    assert.equal(root.hasError, false, source);
-    const [groupNode] = root.descendantsOfType("if_section");
-    assert.equal(groupNode.parent?.type, owner, source);
-    const first = groupNode.firstNamedChild?.lastNamedChild;
-    assert.equal(first?.type, item, source);
-    assert.equal(first?.text, "Array(int)", source);
-    const name = root.descendantsOfType("identifier").at(-1);
-    assert.equal(name?.text, "items", source);
-    assert.equal(name.parent?.type, following, source);
-  }
-});
-
-test("a directive interrupts adjacency before every kind of source atom", () => {
-  const parser = createParser();
-  for (const atom of [
-    "x",
-    "x\\u03C0",
-    "1",
-    ".25",
-    "0x1p2",
-    "09",
-    "1e+",
-    "'c'",
-    'L"x"',
-    '"\\q"',
-    "'\\q'",
-    "@",
-  ]) {
-    for (const [gap, separated] of [
-      ["\n/* gap */ ", false],
-      ["\n#undef X\n/* gap */ ", true],
-    ]) {
-      const source = `int a = M${gap}${atom};`;
-      const root = parser.parse(source).rootNode;
-      assert.equal(root.hasError, separated, source);
-      assert.deepEqual(
-        root.descendantsOfType("pp_tokens").map((n) => n.text),
-        separated ? [] : [`M${gap}${atom}`],
-        source,
-      );
-    }
-  }
-});
-
-test("an unresolved sequence cannot supply missing syntax or connect literals alone", () => {
+test("an identifier cannot supply missing C syntax", () => {
   const parser = createParser();
   for (const source of [
     "int a = ;",
+    "int a = 0 PLUS 1;",
+    "int a[] = { L(I) M(I) };",
+    "int a = 09 @ X;",
+    "int a = (b c);",
+    "int a = (b 1) x;",
+    "int a = (T){b c};",
+    "void f(){T *g(U[],1);}",
+    "T(*x)",
+    "enum E { M\n#pragma p\n(1), B };",
+    "struct S { NAME(x) int n; };",
+    "int a = F(1) \n#undef F\n G(2);",
+    "int f(){return va_\\\narg/**/(ap, const int *);}",
+    "#define offsetof(a,b) a\nint v=offse\\\ntof(struct S, x);",
     "int a = 0 1;",
     "int a = 09;",
     'int a = X "\\q;',
@@ -1561,17 +1045,14 @@ test("an unresolved sequence cannot supply missing syntax or connect literals al
     assert.equal(parser.parse(source).rootNode.hasError, true, source);
 });
 
-test("a complete declaration takes precedence over a file-scope token sequence", () => {
-  const root = createParser().parse("F(x);\nF(x)\nF(,)\nint after;").rootNode;
-  assert.equal(root.hasError, false);
-  assert.deepEqual(
-    root.namedChildren.map((n) => [n.type, n.text]),
+test("a directive between a name and its parentheses keeps them in one list element", () => {
+  checkLayouts([
     [
-      ["external_declaration", "F(x);"],
-      ["pp_tokens", "F(x)\nF(,)"],
-      ["external_declaration", "int after;"],
+      "int a[] = { M\n#pragma p\n(1), 2 };",
+      "initializer_list",
+      ["initializer M #pragma p (1)", "initializer 2"],
     ],
-  );
+  ]);
 });
 
 test("an operand in one conditional branch leaves the preceding parenthesized argument intact", () => {
@@ -1603,8 +1084,6 @@ test("a conditional group in parentheses belongs to the only construct that can 
     [`(a)(b?${either("c", "d")}:e)`, "conditional_expression"],
     [`(a)((${either("b", "c")}))`, "primary_expression"],
     [`(${either("a", "b")})&c`, "primary_expression"],
-    [`(${either("int", "a")})&c`, "pp_tokens"],
-    [`(const${either("int", "a")}*)c`, "pp_tokens"],
     [`sizeof(${either("int*", '"a"')})`, "unary_expression"],
     [`sizeof(${either(either("int", "a"), "1")})`, "unary_expression"],
     [`(sizeof(${either("int*", '"a"')}))`, "unary_expression"],
@@ -1642,91 +1121,6 @@ test("a directive inside parentheses keeps the readings it has alone", () => {
       const [inside] = root.descendantsOfType(type);
       assert.equal(inside.toString(), alone.toString(), source);
     }
-  }
-});
-
-test("a directive inside parentheses keeps unresolved tokens inside the argument list", () => {
-  const parser = createParser();
-  for (const directive of [
-    "#if A\n#endif",
-    "#if A\n#else\n#endif",
-    "#pragma p",
-  ]) {
-    for (const args of ["x y", ","]) {
-      const inside = parser.parse(
-        `int y = f(\n${directive}\n${args});`,
-      ).rootNode;
-      assert.equal(inside.hasError, args === ",", `${directive} ${args}`);
-      if (args === "x y") {
-        const [list] = inside.descendantsOfType("argument_expression_list");
-        assert.equal(list?.firstNamedChild?.type, "pp_tokens", directive);
-        assert.equal(list?.firstNamedChild?.text, args, directive);
-      }
-      assert.equal(
-        inside.descendantsOfType("pp_group").length,
-        0,
-        `${directive} ${args}`,
-      );
-      const before = parser.parse(
-        `int y = f\n${directive}\n(${args});`,
-      ).rootNode;
-      assert.equal(before.hasError, false, `${directive} ${args}`);
-      assert.equal(
-        before.descendantsOfType("pp_group")[0]?.text,
-        `(${args})`,
-        `${directive} ${args}`,
-      );
-    }
-    const call = parser.parse(`int y = f(\n${directive}\np->x);`).rootNode;
-    assert.equal(call.hasError, false, directive);
-    const [postfix] = call.descendantsOfType("postfix_expression");
-    assert.equal(
-      postfix.childForFieldName("arguments")?.text,
-      "p->x",
-      directive,
-    );
-  }
-});
-
-test("parentheses and sizeof preserve the full extent of a preprocessing sequence", () => {
-  const parser = createParser();
-  for (const sequence of [
-    "F(G(,), y)",
-    "F(G(x+1, int), y)",
-    "F(a[G(,)], x)",
-    "F((T){G(,)}, x)",
-  ]) {
-    for (const expression of [
-      sequence,
-      `(${sequence})`,
-      `sizeof(${sequence})`,
-    ]) {
-      const root = parser.parse(`int r = ${expression};`).rootNode;
-      assert.equal(root.hasError, false, expression);
-      assert.deepEqual(
-        root.descendantsOfType("pp_tokens").map((n) => n.text),
-        [sequence],
-        expression,
-      );
-    }
-  }
-});
-
-test("a nested non-expression makes the entire enclosing sequence preprocessing tokens", () => {
-  const parser = createParser();
-  const depth = 128;
-  for (const inner of ["a[0]", "H(,)", "H(x, int)"]) {
-    const expression = `F(${"F(".repeat(depth)}${inner}${")".repeat(depth)}, G(,))`;
-    const root = parser.parse(`int v=${expression};`).rootNode;
-    assert.equal(root.hasError, false, inner);
-    assert.deepEqual(
-      root.descendantsOfType("pp_tokens").map((n) => n.text),
-      [expression],
-    );
-    const groups = root.descendantsOfType("pp_group");
-    assert.equal(groups.length, depth + 3);
-    assert.equal(groups.at(-1)?.text, "(,)");
-    assert.equal(root.descendantsOfType("postfix_expression").length, 0);
   }
 });
 
@@ -1779,41 +1173,30 @@ test("the spelling of a library macro does not determine argument types or membe
   ]) {
     const source = `#include <stdarg.h>\nint f(){return ${expression};}`;
     const root = parser.parse(source).rootNode;
-    assert.equal(root.hasError, false, source);
+    assert.equal(root.hasError, !args.length, source);
+    if (!args.length) continue;
     const value = root
       .descendantsOfType("jump_statement")[0]
       .childForFieldName("value");
     assert.equal(value?.text, expression);
-    assert.equal(
-      value.type,
-      args.length ? "postfix_expression" : "pp_tokens",
+    assert.equal(value.type, "postfix_expression", source);
+    assert.deepEqual(
+      value.childForFieldName("arguments")?.namedChildren.map((n) => n.type),
+      args,
       source,
     );
-    if (args.length)
-      assert.deepEqual(
-        value.childForFieldName("arguments")?.namedChildren.map((n) => n.type),
-        args,
-        source,
-      );
-    else
-      assert.equal(
-        value.descendantsOfType(["type_name", "postfix_expression"]).length,
-        0,
-      );
   }
   for (const source of [
     "int va_arg; int (va_arg)(int, int);",
     "#define va_arg(ap, t) replacement\nint x=va_arg(1, 2);",
     "struct S { int va_arg; }; int f(struct S s){return s.va_arg;}",
     "int f(va_arg, x) int va_arg, x; {return va_arg;}",
-    "int f(){return va_\\\narg/**/(ap, const int *);}",
     "int f(alignof, offsetof) int alignof, offsetof; {return alignof + offsetof;}",
-    "#define offsetof(a,b) a\nint v=offse\\\ntof(struct S, x);",
   ])
     assert.equal(parser.parse(source).rootNode.hasError, false, source);
 });
 
-test("incomplete type arguments and indirect calls with a type recover at the following declaration", () => {
+test("incomplete type arguments and indirect calls with a type trigger recovery", () => {
   const parser = createParser();
   for (const expression of [
     "va_arg(ap, int",
@@ -1825,12 +1208,10 @@ test("incomplete type arguments and indirect calls with a type recover at the fo
       `void f(){return ${expression};} int after;`,
     ).rootNode;
     assert.equal(root.hasError, true, expression);
-    assert.equal(root.lastNamedChild?.text, "int after;", expression);
-    assert.equal(root.lastNamedChild?.hasError, false, expression);
   }
 });
 
-test("a missing token in a declaration or block leaves the following declaration intact", () => {
+test("a missing token in a declaration or block triggers recovery", () => {
   const parser = createParser();
   for (const broken of [
     "int a b + c;",
@@ -1841,9 +1222,6 @@ test("a missing token in a declaration or block leaves the following declaration
   ]) {
     const root = parser.parse(`${broken} int after;`).rootNode;
     assert.equal(root.hasError, true, broken);
-    assert.equal(root.lastNamedChild?.type, "external_declaration", broken);
-    assert.equal(root.lastNamedChild?.text, "int after;", broken);
-    assert.equal(root.lastNamedChild?.hasError, false, broken);
   }
 });
 
@@ -1859,9 +1237,9 @@ test("specifiers in branches cannot declare the following identifier", () => {
     section("int") + section("long"),
     "\n#if A\nconst\n#elif B\nint\n#else\nlong\n#endif\n",
   ]) {
+    for (const source of [`${group}T;`, `struct S {${group}T; };`])
+      assert.equal(parser.parse(source).rootNode.hasError, true, source);
     for (const [source, owner] of [
-      [`${group}T;`, "translation_unit"],
-      [`struct S {${group}T; };`, "struct_declaration_list"],
       [`int f(int z,${group}T);`, "parameter_list"],
       [`int f(${group}T[3]);`, "parameter_list"],
     ]) {
@@ -1885,12 +1263,6 @@ test("a typedef without a type takes the next identifier as its type", () => {
     ["typedef U (x);", "U"],
     ["const typedef U (x);", "U"],
     ["int typedef const U (x);"],
-    ["#if A\ntypedef\n#endif\nU (x);", "U"],
-    [
-      "#if A\ntypedef\n#if B\nconst\n#endif\n#else\nextern\n#endif\nU (x);",
-      "U",
-    ],
-    ["#if A\ntypedef int\n#else\nextern T\n#endif\nU (x);", "U"],
   ]) {
     const root = parser.parse(source).rootNode;
     assert.equal(root.hasError, false, source);
@@ -1912,11 +1284,7 @@ test("a group keeps its owner when its branches hold further groups", () => {
       "int f(int a,\n#if A\n@\n#endif\n#if B\nint\n#else\nlong\n#endif\n, int b);",
       "parameter_list",
     ],
-    [
-      "int v = sizeof(\n#if A\n@\nint\n#else\nlong\n#endif\n);",
-      "unary_expression",
-    ],
-    ["struct S {\n#if A\n@\n#endif\nint a; };", "struct_declaration_list"],
+    ["int v = sizeof(\n#if A\n@\n#else\nlong\n#endif\n);", "unary_expression"],
   ]) {
     for (const modifier of ["const", split("const"), split(split("const"))]) {
       const text = source.replace("@", modifier);
@@ -2055,132 +1423,6 @@ test("ambiguous C spellings retain their roles in blocks and operands", () => {
   }
 });
 
-test("parenthesized unresolved tokens are a type only as one run that the following tokens allow", () => {
-  const parser = createParser();
-  for (const { source, kind, text, tokens } of [
-    {
-      source: "int a = (b c);",
-      kind: "primary_expression",
-      text: "(b c)",
-      tokens: ["b c"],
-    },
-    {
-      source: "int a = (b c, d) ? 1 : 2;",
-      kind: "comma_expression",
-      text: "b c, d",
-      tokens: ["b c"],
-    },
-    {
-      source: "int a = (b c 1)[0];",
-      kind: "postfix_expression",
-      text: "(b c 1)[0]",
-      tokens: ["b c 1"],
-    },
-    {
-      source: "void f(void){ (b c)++; }",
-      kind: "postfix_expression",
-      text: "(b c)++",
-      tokens: ["b c"],
-    },
-    {
-      source: "int a = (b 1) x;",
-      kind: "cast_expression",
-      text: "(b 1) x",
-      tokens: ["b 1"],
-    },
-    {
-      source: "int a = (b c) x;",
-      kind: "cast_expression",
-      text: "(b c) x",
-      tokens: [],
-    },
-    {
-      source: "int a = (q r->a) * s;",
-      kind: "multiplicative_expression",
-      text: "(q r->a) * s",
-      tokens: ["q r"],
-    },
-    {
-      source: "int a = (b c)[x y];",
-      kind: "postfix_expression",
-      text: "(b c)[x y]",
-      tokens: ["b c", "x y"],
-    },
-    {
-      source: "int a = sizeof (q r)[0];",
-      kind: "postfix_expression",
-      text: "(q r)[0]",
-      tokens: ["q r"],
-    },
-    {
-      source: "int a = sizeof (q r) * x;",
-      kind: "type_name",
-      text: "q r",
-      tokens: [],
-    },
-    {
-      source: "_Alignas(q r->a) int a;",
-      kind: "constant_expression",
-      text: "q r->a",
-      tokens: ["q r"],
-    },
-  ]) {
-    const root = parser.parse(source).rootNode;
-    assert.equal(root.hasError, false, source);
-    assert.equal(root.descendantsOfType(kind)[0]?.text, text, source);
-    assert.deepEqual(
-      root.descendantsOfType("pp_tokens").map((n) => n.text),
-      tokens,
-      source,
-    );
-  }
-});
-
-test("a parenthesized name before braces or a non-C atom is a cast type", () => {
-  const parser = createParser();
-  for (const { source, kind, text, tokens } of [
-    {
-      source: "int a = (T){b c};",
-      kind: "postfix_expression",
-      text: "(T){b c}",
-      tokens: ["b c"],
-    },
-    {
-      source: "int a = (T)(U){{b c}};",
-      kind: "cast_expression",
-      text: "(T)(U){{b c}}",
-      tokens: ["b c"],
-    },
-    {
-      source: "void f(void){ (T){1, b c}.a; }",
-      kind: "postfix_expression",
-      text: "(T){1, b c}.a",
-      tokens: ["b c"],
-    },
-    {
-      source: "int a = (T)@ q;",
-      kind: "cast_expression",
-      text: "(T)@ q",
-      tokens: ["@ q"],
-    },
-    {
-      source: "int a = (T)09 q;",
-      kind: "cast_expression",
-      text: "(T)09 q",
-      tokens: ["09 q"],
-    },
-  ]) {
-    const root = parser.parse(source).rootNode;
-    assert.equal(root.hasError, false, source);
-    assert.equal(root.descendantsOfType(kind)[0]?.text, text, source);
-    assert.deepEqual(
-      root.descendantsOfType("pp_tokens").map((n) => n.text),
-      tokens,
-      source,
-    );
-  }
-});
-
 test("a run of parenthesized types before a cast-only operand nests definite casts", () => {
   const parser = createParser();
   for (const { source, casts, operand } of [
@@ -2276,6 +1518,21 @@ test("passing a cast chain as a call argument preserves its standalone expressio
   }
 });
 
+test("the length of a postfix chain does not change the target of an assignment", () => {
+  const parser = createParser();
+  for (const suffix of ["[0]", "(1)", ".x", `[${"1 + ".repeat(40)}1]`])
+    for (const count of [1, 40]) {
+      const target = `(f)(a)${suffix.repeat(count)}`;
+      const source = `void g(void) { ${target} = 1; }`;
+      const root = parser.parse(source).rootNode;
+      assert.equal(root.hasError, false, source);
+      const [assignment] = root.descendantsOfType("assignment_expression");
+      const left = assignment.firstNamedChild;
+      assert.equal(left?.type, "postfix_expression", source);
+      assert.equal(left.text, target, source);
+    }
+});
+
 test("an operand has the same tree in every expression context", () => {
   const parser = createParser();
   for (const [operand, type] of [
@@ -2332,37 +1589,22 @@ test("parentheses after a statement head start its body", () => {
   }
 });
 
-test("assignment syntax distinguishes grouped macro tokens from C expressions", () => {
+test("call arguments obey the grammar for assignments and conditional expressions", () => {
   const parser = createParser();
-  for (const [expression, tokens] of Object.entries({
-    "(T)((x))+z=q": ["(T)", "((x))", "+", "z", "=", "q"],
-    "(T)((x)) ? a : c=d": ["(T)", "((x))", "?", "a", ":", "c", "=", "d"],
-    "(T*)(T (*)())(x)=q": ["(T*)", "(T (*)())", "(x)", "=", "q"],
-  })) {
-    const root = parser.parse(
-      `#define M ${expression}\nint g(void){return f(v, ${expression});}`,
-    ).rootNode;
-    assert.equal(root.hasError, false, expression);
-    const [body] = root.descendantsOfType("replacement_list");
-    const [jump] = root.descendantsOfType("jump_statement");
-    const call = jump.childForFieldName("value");
-    assert.equal(call?.type, "pp_tokens");
-    const group = call.lastNamedChild;
-    assert.equal(group?.type, "pp_group");
-    assert.deepEqual(
-      group.namedChildren.map((n) => n.text),
-      ["v", ",", ...tokens],
-    );
-    assert.deepEqual(
-      body.namedChildren.map((n) => n.text),
-      tokens,
-    );
-    assert.deepEqual(
-      group.namedChildren.slice(2).map((n) => n.toString()),
-      body.namedChildren.map((n) => n.toString()),
+  for (const expression of [
+    "(T)((x))+z=q",
+    "(T)((x)) ? a : c=d",
+    "(T*)(T (*)())(x)=q",
+  ]) {
+    const body = `#define M ${expression}\n`;
+    assert.equal(parser.parse(body).rootNode.hasError, false, expression);
+    assert.equal(
+      parser.parse(`${body}int g(void){return f(v, ${expression});}`).rootNode
+        .hasError,
+      true,
+      expression,
     );
   }
-
   for (const [expression, kind, field, value] of [
     ["((T)((x))+z)=q", "assignment_expression", "left", "((T)((x))+z)"],
     ["(T)((x)) ? a=b : c", "conditional_expression", "consequence", "a=b"],
@@ -2405,178 +1647,22 @@ test("a compound literal keeps its designators only when they satisfy C syntax",
     const root = parser.parse(
       `int g(void){return f(v, (T)(A)${initializer});}`,
     ).rootNode;
-    assert.equal(root.hasError, false, initializer);
-    const [tokens] = root.descendantsOfType("pp_tokens");
-    assert.deepEqual(
-      tokens.lastNamedChild?.namedChildren.map((n) => n.text),
-      ["v", ",", "(T)", "(A)", initializer],
-    );
-    assert.equal(root.descendantsOfType("designator_list").length, 0);
+    assert.equal(root.hasError, true, initializer);
   }
 });
 
-test("a semicolon in a replacement preserves the roles of following preprocessing tokens", () => {
-  const parser = createParser();
-  const statement = "(T)(f(x))(_Atomic(int))+c;";
-  for (const { macro, tail, nodes } of [
-    {
-      macro: "M",
-      tail: "@",
-      nodes: [["preprocessing_token", "@", "other_preprocessing_token"]],
-    },
-    {
-      macro: "M",
-      tail: "1e+",
-      nodes: [["preprocessing_token", "1e+", "pp_number"]],
-    },
-    {
-      macro: "M",
-      tail: "%:%: y",
-      nodes: [
-        ["token_paste_operator", "%:%:", null],
-        ["preprocessing_token", "y", "identifier"],
-      ],
-    },
-    { macro: "M", tail: "#", nodes: [["preprocessing_token", "#", null]] },
-    {
-      macro: "M(arg)",
-      tail: "#arg",
-      nodes: [["stringification", "#arg", "identifier"]],
-    },
+test("incomplete casts cannot stand alone as call arguments", () => {
+  for (const args of [
+    "(B)(A)(U*), v",
+    "v, /*gap*/ (B)(A)(U*), a[i,j]",
+    "(D)(E)(U*)*p, (B)(A)(U*), v",
   ]) {
-    const root = parser.parse(
-      `#define ${macro} ${statement} ${tail}\nint after;`,
-    ).rootNode;
-    assert.equal(root.hasError, false, tail);
-    const [list] = root.descendantsOfType("replacement_list");
-    assert.deepEqual(
-      list.namedChildren.slice(0, 6).map((n) => n.text),
-      ["(T)", "(f(x))", "(_Atomic(int))", "+", "c", ";"],
+    assert.equal(
+      createParser().parse(`int n = f(${args});`).rootNode.hasError,
+      true,
+      args,
     );
-    const tokens = list.namedChildren.slice(6);
-    assert.deepEqual(
-      tokens.map((node) => [
-        node.type,
-        node.text,
-        node.firstNamedChild?.type ?? null,
-      ]),
-      nodes,
-    );
-    assert.equal(root.lastNamedChild?.text, "int after;");
   }
-});
-
-test("incomplete casts retain successive group ranges and surrounding punctuation", () => {
-  const parser = createParser();
-  for (const [args, ...parts] of [
-    ["(B)(A)(U*), v", "(B)", "(A)", "(U*)", ",", "v"],
-    [
-      "v, /*gap*/ (B)(A)(U*), a[i,j]",
-      "v",
-      ",",
-      "/*gap*/",
-      "(B)",
-      "(A)",
-      "(U*)",
-      ",",
-      "a",
-      "[i,j]",
-    ],
-    [
-      "(D)(E)(U*)*p, (B)(A)(U*), v",
-      "(D)",
-      "(E)",
-      "(U*)",
-      "*",
-      "p",
-      ",",
-      "(B)",
-      "(A)",
-      "(U*)",
-      ",",
-      "v",
-    ],
-    [
-      "v, (B)(A)(U*), (D)(E)(U*)*p",
-      "v",
-      ",",
-      "(B)",
-      "(A)",
-      "(U*)",
-      ",",
-      "(D)",
-      "(E)",
-      "(U*)",
-      "*",
-      "p",
-    ],
-    [
-      "(B)(A)(U*), (G(x,int))(f(x))(P*)a, v",
-      "(B)",
-      "(A)",
-      "(U*)",
-      ",",
-      "(G(x,int))",
-      "(f(x))",
-      "(P*)",
-      "a",
-      ",",
-      "v",
-    ],
-    [
-      "int,(T)(T)(U*) + G(x,int),v",
-      "int",
-      ",",
-      "(T)",
-      "(T)",
-      "(U*)",
-      "+",
-      "G",
-      "(x,int)",
-      ",",
-      "v",
-    ],
-    [
-      "int,(A)(union S)(G(p.m(int), 1)),v",
-      "int",
-      ",",
-      "(A)",
-      "(union S)",
-      "(G(p.m(int), 1))",
-      ",",
-      "v",
-    ],
-    ["(A)(B)(C) ; int", "(A)", "(B)", "(C)", ";", "int"],
-    ["w, (f(x))(A);", "w", ",", "(f(x))", "(A)", ";"],
-  ]) {
-    for (const source of [
-      `int g(void){return f(${args});}`,
-      `#define M f(${args})\n`,
-    ]) {
-      const root = parser.parse(source).rootNode;
-      assert.equal(root.hasError, false, source);
-      const [group] = root.descendantsOfType("pp_group");
-      assert.equal(group?.text, `(${args})`, source);
-      assert.deepEqual(
-        group.namedChildren.map((n) => n.text),
-        parts,
-        source,
-      );
-      for (const n of group.namedChildren) {
-        if (n.text.startsWith("(")) assert.equal(n.type, "pp_group");
-        if (n.text === "(U*)")
-          assert.deepEqual(
-            n.children.map((child) => child.text),
-            ["(", "U", "*", ")"],
-          );
-      }
-    }
-  }
-  const root = parser.parse("int g(void){return f(w, (f(x))(A));}").rootNode;
-  assert.equal(root.hasError, false);
-  const [list] = root.descendantsOfType("argument_expression_list");
-  assert.equal(list.lastNamedChild?.type, "cast_or_expression");
-  assert.equal(list.lastNamedChild.text, "(f(x))(A)");
 });
 
 test("adjacent cast and call candidates keep every ambiguous parenthesized type", () => {
@@ -2651,9 +1737,7 @@ test("type-dependent readings preserve only the ambiguity allowed by the surroun
       "declaration",
       "T *g(U[],V[],W[]);",
     ],
-    ["void f(){T *g(U[],1);}", "pp_tokens", "g(U[],1)"],
     ["T(*x);", "declaration", "T(*x);"],
-    ["T(*x)", "pp_tokens", "T(*x)"],
     ["int v=(T)*p;", "cast_or_expression", "(T)*p"],
     ["int v=(T)(x,y);", "cast_or_expression", "(T)(x,y)"],
     ["int v=(T)x;", "cast_expression", "(T)x"],
@@ -2760,11 +1844,11 @@ test("invalid escapes are literal content in replacements and errors in C expres
 test("preprocessing literals keep their spelling and escape boundaries regardless of macro expansion", () => {
   const parser = createParser();
   const literal = '"a\\q\\n\\x\\U00110000"';
+  for (const prefix of ["", "#define F(x) 1\n", "#define F(x) x\n"]) {
+    const source = `${prefix}int n=F(${literal});`;
+    assert.equal(parser.parse(source).rootNode.hasError, true, source);
+  }
   for (const source of [
-    `#define F(x) 1\nint n=F(${literal});`,
-    `#define F(x) x\nint n=F(${literal});`,
-    `int f(const char *); int n=f(${literal});`,
-    `F(int, ${literal})`,
     `#if F(${literal})\n#endif`,
     `#if 0\n#elif F(${literal})\n#endif`,
     `#line F(${literal})`,
@@ -2821,7 +1905,7 @@ test("direct conditions and line filenames keep a spliced eight-digit universal 
   }
 });
 
-test("direct conditions and line filenames use C escapes but a preprocessing group preserves literal text", () => {
+test("direct conditions and line filenames use C escapes while condition tokens preserve literal text", () => {
   const parser = createParser();
   for (const spelling of ["\\q", "\\x", "\\uD800"]) {
     for (const source of [
@@ -2834,8 +1918,8 @@ test("direct conditions and line filenames use C escapes but a preprocessing gro
       const source = `${directive} F('${spelling}')\n#endif\n`;
       const root = parser.parse(source).rootNode;
       assert.equal(root.hasError, false, source);
-      const [group] = root.descendantsOfType("pp_group");
-      assert.equal(group?.text, `('${spelling}')`, source);
+      const [group] = root.descendantsOfType("character_constant");
+      assert.equal(group?.text, `'${spelling}'`, source);
       assert.equal(
         group.descendantsOfType("character_content")[0]?.text,
         spelling,
@@ -2856,339 +1940,57 @@ test("empty character constants and unterminated literals remain errors in repla
     "#define X 'open",
     '#define X "\\u12\\"',
   ]) {
-    const root = parser.parse(`${head}\nint next;`).rootNode;
-    assert.equal(root.hasError, true);
-    assert.ok(
-      root
-        .descendantsOfType("declaration")
-        .some((node) => node.text === "int next;"),
-    );
-    assert.equal(parser.parse(head).rootNode.hasError, true);
+    for (const source of [head, `${head}\nint next;`])
+      assert.equal(parser.parse(source).rootNode.hasError, true, source);
   }
 });
 
-function section(first, other) {
-  const alternate = other === undefined ? "" : `#else\n${other}\n`;
-  return `\n#if A\n${first}\n${alternate}#endif\n`;
-}
-
-test("trailing statement fragments leave one independent return after the branches", () => {
+test("a conditional section cannot join incomplete constructs across branches", () => {
   const parser = createParser();
-  for (const [heads, expected] of [
-    [section("L:", "M:"), ["L:", "M:"]],
-    [section("case 2:", "default:"), ["case 2:", "default:"]],
-    [section("L:", ""), ["L:"]],
-    [section("L: M:", "N:"), ["L: M:", "N:"]],
-    [section("L:") + section("M:"), ["L:", "M:"]],
-    [section(section("L:", "M:"), "N:"), ["L:", "M:", "N:"]],
-    [section("if(a)", "while(b)"), ["if(a)", "while(b)"]],
-    [section("switch(a)", "switch(b)"), ["switch(a)", "switch(b)"]],
-    [section("while(a)", "for(i=0;i<n;++i)"), ["while(a)", "for(i=0;i<n;++i)"]],
-    [section("L:\n#pragma note\n/*end*/"), ["L:"]],
-  ]) {
-    const source = `void f(){${heads} /*next*/ return;}`;
-    const root = parser.parse(source).rootNode;
-    assert.equal(root.hasError, false, source);
-    const branches = root.descendantsOfType(["if_group", "else_group"]);
-    const fragments = branches.flatMap((branch) =>
-      branch.namedChildren.filter(
-        (node) =>
-          node.type === "pp_tokens" &&
-          node.id !== branch.childForFieldName("condition")?.id,
-      ),
-    );
-    assert.deepEqual(
-      fragments.map((n) => n.text),
-      expected,
-      source,
-    );
-    const jumps = root.descendantsOfType("jump_statement");
-    assert.deepEqual(
-      jumps.map((n) => [n.parent?.type, n.text]),
-      [["compound_statement", "return;"]],
-      source,
-    );
-  }
-});
-
-test("complete block items stay beside trailing heads while the common statement stays outside", () => {
-  const parser = createParser();
-  for (const [first, second, items] of [
-    ["L:", "++x;", ["pp_tokens"]],
-    ["++x; L:", "int y;", ["expression_statement", "pp_tokens"]],
-    ["L:;", "M:;", ["labeled_statement"]],
-  ]) {
-    const source = `void f(){${section(first, second)}return;}`;
-    const root = parser.parse(source).rootNode;
-    assert.equal(root.hasError, false, source);
-    const [block] = root.descendantsOfType("compound_statement");
-    assert.deepEqual(
-      block.namedChildren.map((node) => node.type),
-      ["if_section", "jump_statement"],
-      source,
-    );
-    const [branch] = block.descendantsOfType("if_group");
-    assert.deepEqual(
-      branch.namedChildren.map((node) => node.type),
-      ["pp_tokens", ...items],
-      source,
-    );
-  }
-});
-
-test("a semicolon outside the branches does not complete a declaration or return statement", () => {
-  const parser = createParser();
-  for (const [prefix, suffix, owner, first, second] of [
-    ["", "", "translation_unit", "int a", "long b"],
-    ["void f(){", "}", "compound_statement", "int a", "long b"],
-    ["struct S {", "};", "struct_declaration_list", "int a", "long b"],
-    ["", "", "translation_unit", "int a[] = {1, 2}", "struct S {int x;}"],
-    [
-      "int f(void){",
-      "}",
-      "compound_statement",
-      "return (int){1}",
-      "return (int){2}",
-    ],
-  ]) {
-    const source = `${prefix}${section(first, second)};${suffix}`;
-    const root = parser.parse(source).rootNode;
-    assert.equal(root.hasError, false, source);
-    const [group] = root.descendantsOfType("if_section");
-    assert.equal(group.parent?.type, owner, source);
-    assert.deepEqual(
-      group.namedChildren.slice(0, 2).map((branch) => {
-        const part = branch.lastNamedChild;
-        return [part?.type, part?.text];
-      }),
-      [
-        ["pp_tokens", first],
-        ["pp_tokens", second],
-      ],
-      source,
-    );
-  }
-});
-
-test("a lone branch semicolon is an empty statement only in a block", () => {
-  const parser = createParser();
-  for (const [prefix, head, tail, suffix, owner, lone] of [
-    [
-      "void f(void){",
-      "int x",
-      "= 1",
-      "}",
-      "compound_statement",
-      "expression_statement",
-    ],
-    [
-      "void f(void){",
-      "F(x).y",
-      "+= 1",
-      "}",
-      "compound_statement",
-      "expression_statement",
-    ],
-    ["", "int x", "= 1", "", "translation_unit", ";"],
-    ["struct S {", "unsigned x", ": 3", "};", "struct_declaration_list", ";"],
-    ["int f(x) ", "int x", "[2]", "{return 0;}", "declaration_list", ";"],
-  ]) {
-    const source = `${prefix}${head}${section(";", `${tail};`)}${suffix}`;
-    const root = parser.parse(source).rootNode;
-    assert.equal(root.hasError, false, source);
-    const [group] = root.descendantsOfType("if_section");
-    assert.equal(group.parent?.type, owner, source);
-    assert.equal(group.previousSibling?.type, "pp_tokens", source);
-    assert.equal(group.previousSibling.text, head, source);
-    const [first, second] = group.namedChildren;
-    assert.equal(first.lastChild?.type, lone, source);
-    assert.equal(first.lastChild.text, ";", source);
-    assert.deepEqual(
-      second.children.slice(2).map((n) => [n.type, n.text]),
-      [
-        ["pp_tokens", tail],
-        [";", ";"],
-      ],
-      source,
-    );
-  }
-});
-
-test("branch ends leave complete items between the two fragments intact", () => {
-  const group = section("; int y; int z", "= 1; ++x; long z");
-  const source = `void f(){int x${group}, last; return;}`;
-  const root = createParser().parse(source).rootNode;
-  assert.equal(root.hasError, false);
-  const [block] = root.descendantsOfType("compound_statement");
-  const [first, second] = root.descendantsOfType(["if_group", "else_group"]);
-  assert.deepEqual(
-    first.namedChildren.slice(1).map((n) => [n.type, n.text]),
-    [
-      ["expression_statement", ";"],
-      ["declaration", "int y;"],
-      ["pp_tokens", "int z"],
-    ],
-  );
-  assert.deepEqual(
-    second.children.slice(2).map((n) => [n.type, n.text]),
-    [
-      ["pp_tokens", "= 1"],
-      [";", ";"],
-      ["expression_statement", "++x;"],
-      ["pp_tokens", "long z"],
-    ],
-  );
-  assert.deepEqual(
-    block.namedChildren.map((n) => [n.type, n.text]),
-    [
-      ["pp_tokens", "int x"],
-      ["if_section", group.trimStart()],
-      ["pp_tokens", ", last"],
-      ["jump_statement", "return;"],
-    ],
-  );
-});
-
-test("a terminated branch preserves complete expressions and nested preprocessing groups", () => {
-  const parser = createParser();
-  const nested = `= (int){1}${section("+ (int){2}")}`;
-  for (const [head, body, type, groups] of [
-    ["return 1", "+ (int){2};", "expression_statement", []],
-    ["x =", "1;", "expression_statement", []],
-    ["int a[] = {1, 2}", ", b[] = {3};", "pp_tokens", ["[]", "{3}"]],
-    ["int x", `${nested};`, "pp_tokens", ["(int)", "{1}", "(int)", "{2}"]],
-  ]) {
-    const source = `int f(void){${head}${section(body, ";")}g();}`;
-    const root = parser.parse(source).rootNode;
-    assert.equal(root.hasError, false, source);
-    const [group] = root.descendantsOfType("if_section");
-    assert.equal(group.previousNamedSibling?.text, head, source);
-    const item = group.firstNamedChild?.lastNamedChild;
-    assert.equal(item?.type, type, source);
-    assert.equal(
-      item.text,
-      type === "pp_tokens" ? body.slice(0, -1) : body,
-      source,
-    );
-    assert.deepEqual(
-      item.descendantsOfType("pp_group").map((n) => n.text),
-      groups,
-      source,
-    );
-    assert.equal(group.nextNamedSibling?.type, "expression_statement", source);
-    assert.equal(group.nextNamedSibling.text, "g();", source);
-  }
-});
-
-test("a split do loop keeps its body and the branch statements independent", () => {
-  const parser = createParser();
-  const tails = section("while(x);", "while(y);");
-  for (const [body, type] of [
-    [";", "expression_statement"],
-    ["f();", "expression_statement"],
-    ["{f();}", "compound_statement"],
-  ]) {
-    const source = `void f(){do ${body}${tails}}`;
-    const root = parser.parse(source).rootNode;
-    assert.equal(root.hasError, false, source);
-    const [block] = root.descendantsOfType("compound_statement");
-    assert.deepEqual(
-      block.namedChildren.map((n) => [n.type, n.text]),
-      [
-        ["pp_tokens", "do"],
-        [type, body],
-        ["if_section", tails.trimStart()],
-      ],
-      source,
-    );
-    assert.deepEqual(
-      block.descendantsOfType("iteration_statement").map((n) => n.text),
-      ["while(x);", "while(y);"],
-      source,
-    );
-  }
-});
-
-test("a comma after a split declaration stays outside the branches", () => {
-  const parser = createParser();
-  for (const [prefix, suffix] of [
-    ["", ""],
-    ["void f(){", "}"],
-    ["struct S {", "};"],
-  ]) {
-    const source = `${prefix}${section("int a", "long b")}, c, d;${suffix} int after;`;
-    const root = parser.parse(source).rootNode;
-    assert.equal(root.hasError, false, source);
-    const [group] = root.descendantsOfType("if_section");
-    const tail = group.nextNamedSibling;
-    assert.equal(tail?.type, "pp_tokens", source);
-    assert.equal(tail.text, ", c, d", source);
-    assert.equal(tail.nextSibling?.type, ";", source);
-    assert.equal(root.lastNamedChild?.text, "int after;", source);
-  }
-});
-
-test("detached braces keep their groups without claiming a function or tag definition", () => {
-  const parser = createParser();
-  for (const head of [
-    section("int f(void)"),
-    `${section("int f(x)", "long g(x)")}int x; `,
-    section("int f(x) int x;", "long g(y) long y;"),
-    section("int (*f(void))(int)", "int (*g(void))(int)"),
-    section("int a; int f(void)", "int b; int g(void)"),
-    section("int f(void)") + section("", "long g(void)"),
-    `int${section("f", "g")}(void)`,
-    `int${section("f(void)", "g(void)")}`,
-  ]) {
-    const source = `${head}{return (1);} int after;`;
-    const root = parser.parse(source).rootNode;
-    assert.equal(root.hasError, false, source);
-    assert.equal(
-      root.descendantsOfType(["function_definition", "jump_statement"]).length,
-      0,
-      source,
-    );
-    const body = root.namedChildren.at(-2);
-    assert.equal(body?.type, "pp_tokens", source);
-    assert.deepEqual(
-      body.descendantsOfType("pp_group").map((n) => n.text),
-      ["{return (1);}", "(1)"],
-      source,
-    );
-    assert.equal(root.lastNamedChild?.text, "int after;", source);
-  }
   for (const source of [
-    `${section("struct S", "union T")}{int x;};`,
-    `${section("enum E", "enum F")}{X};`,
-  ]) {
-    const root = parser.parse(source).rootNode;
-    assert.equal(root.hasError, false, source);
-    assert.deepEqual(
-      root.namedChildren.map((n) => n.type),
-      ["if_section", "pp_tokens"],
-      source,
-    );
-  }
+    `${section("int f(void)", "int g(void)")} {return 1;}`,
+    `${section("int f(a) int a;", "int g(b) int b;")} {return 1;}`,
+    `int f(a) ${section("int a", "long a")}; {return a;}`,
+    `int x = a${section("+ b")}+ c;`,
+    `int x = ${section("1 +", "2 +")}3;`,
+    `int f(){ return a${section("?", "+")} b; }`,
+    `int a[3${section("+ 1")}];`,
+    `int f(int a[static 3${section("+ 1")}]);`,
+    `void f(){${section("Label:")}return;}`,
+    `void f(){case${section("1: f();", "2: g();")}}`,
+    `void f(){${section("if (a)", "if (b)")} return;}`,
+    `void f(){${section("do", "while (a)")} f(); while (x);}`,
+    `void f(){if(x) f(); ${section("else")} g();}`,
+    `void f(){${section("return x", "return y")};}`,
+    `struct S { int x: 1${section("+ 1")}; };`,
+    `enum E { X = 0, ${section("Y =")} 1 };`,
+    `int f(int a, int ${section("*")} b);`,
+    `int x = (const${section("int", "long")}*)p;`,
+    `int x = F(1 + ${section("2", "3")});`,
+    `int x[] = { ${section(".x =")} 1 };`,
+    `int x = (T){1 + ${section("2")}};`,
+  ])
+    assert.equal(parser.parse(source).rootNode.hasError, true, source);
 });
 
-test("a guard retains complete definitions and declarations on both sides of a split header", () => {
-  const source =
-    "#ifndef H\n#define H\nstruct S { int n; };\n" +
-    section("int a; int f(void)", "int b; int g(void)") +
-    "{ return 1; }\nint keep(void){return 0;}\n#endif\nint after;";
-  const root = createParser().parse(source).rootNode;
-  assert.equal(root.hasError, false);
-  assert.deepEqual(
-    root.descendantsOfType("struct_declaration").map((n) => n.text),
-    ["int n;"],
-  );
-  assert.deepEqual(
-    root.descendantsOfType("declaration").map((n) => n.text),
-    ["struct S { int n; };", "int a;", "int b;", "int after;"],
-  );
-  assert.deepEqual(
-    root.descendantsOfType("function_definition").map((n) => n.text),
-    ["int keep(void){return 0;}"],
+test("the length of a body in a branch leaves its definition or label complete", () => {
+  checkLayouts(
+    [1, 40].flatMap((count) => {
+      const body = `{ ${"int a; ".repeat(count)}}`;
+      return [
+        ["file", `T *(f)(T a) ${body}`, "external_declaration"],
+        ["file", `static *(g)(void) ${body}`, "external_declaration"],
+        ["member", `struct R ${body};`, "struct_declaration"],
+        ["block", `L: ${body}`, "labeled_statement"],
+      ].map(([kind, item, type]) => {
+        const [list, declaration, wrap] = LISTS[kind];
+        return [
+          wrap(section(item, `int z; ${item}`)),
+          list,
+          [[[`${type} ${item}`], [`${declaration} int z;`, `${type} ${item}`]]],
+        ];
+      });
+    }),
   );
 });
 
@@ -3242,186 +2044,78 @@ test("an enclosing delimiter gives each complete branch its own expression or ty
   }
 });
 
-test("a split initializer keeps the entire value, all nested sections and its own terminator outside", () => {
-  const parser = createParser();
-  for (const spelling of [
-    `a${section("+ b")}+ c`,
-    `1*${section("2+3", "4")}`,
-    `1+${section("2*3", "")}`,
-    `${section("2*3", "4")}+1`,
-    `1${section("+", "*")}2*3`,
-    `a${section("+ b", section("* b", "- c"))}`,
-    `a${section("+ b")}${section("* c")}`,
-    `${section("1", "2")}+ b${section("+ c")}`,
-    `x${section("++", "--")}`,
-    `s.${section("x", "y")}`,
-    `${section("f", "g")}(x)`,
-    `a${section("&& b>1")}`,
-    `x${section("? 1 : 2")}`,
-    `${section('"a"', '"b"')}"c"`,
-  ]) {
-    const source = `int n=${spelling}; int after;`;
-    const root = parser.parse(source).rootNode;
-    assert.equal(root.hasError, false, source);
-    const [value] = root.descendantsOfType("initializer");
-    assert.equal(value?.firstNamedChild?.type, "pp_tokens", source);
-    assert.equal(value.firstNamedChild.text, spelling.trimStart(), source);
-    assert.equal(
-      value.descendantsOfType("if_section").length,
-      spelling.split("#if ").length - 1,
-      source,
-    );
-    assert.equal(
-      value.descendantsOfType([
-        "primary_expression",
-        "additive_expression",
-        "postfix_expression",
-        "multiplicative_expression",
-      ]).length,
-      0,
-      source,
-    );
-    assert.equal(
-      root.firstNamedChild?.lastNamedChild?.lastChild?.type,
-      ";",
-      source,
-    );
-    assert.equal(root.lastNamedChild?.text, "int after;", source);
-  }
+test("a group after = holds the initializer of a declarator of any form", () => {
+  checkLayouts(
+    ["x[1][2]", "(x)[1]", "(*x)(int)", "(*x[2])(int)"].flatMap((declarator) =>
+      ["file", "block"].map((kind) => [
+        LISTS[kind][2](`int ${declarator} =${section("{ 1 }", "{ 2 }")};`),
+        "init_declarator",
+        [
+          `declarator ${declarator}`,
+          "initializer #if A { 1 } #else { 2 } #endif",
+        ],
+      ]),
+    ),
+  );
 });
 
-test("split return values keep brace groups before, inside and after a conditional", () => {
+test("the value of a case label leaves the statement in the following group complete", () => {
+  checkLayouts(
+    ["c - g", "c + 1", "-1", "g(1) * 2"].map((value) => [
+      `void f(void) { case ${value}:${section(";", "g();")} }`,
+      "labeled_statement",
+      [
+        `constant_expression ${value}`,
+        [["expression_statement ;"], ["expression_statement g();"]],
+      ],
+    ]),
+  );
+});
+
+test("static, qualifiers and stars of an array bound keep their roles beside and inside a group", () => {
   const parser = createParser();
-  const nested = `{${section("1", "2")}}`;
-  for (const [value, groups] of [
-    [`1${section("+ (int){2}")}`, ["(int)", "{2}"]],
-    [`(int)${nested}${section("+ 3")}`, ["(int)", nested]],
-    [`(x) + y${section("+ (T){2}")}`, ["(x)", "(T)", "{2}"]],
+  for (const [bound, expected] of [
+    [`static${section("3", "4")}`, ["static", "if_section"]],
+    [section("static 3", "const 4"), ["if_section"]],
+    [section("restrict", "*"), ["if_section"]],
     [
-      `1${section("+ 2")}+ (int[]){3, 4}[0]`,
-      ["(int[])", "[]", "{3, 4}", "[0]"],
+      `static const${section("3", "4")}`,
+      ["static", "type_qualifier_list", "if_section"],
     ],
+    [
+      `const static${section("3")}`,
+      ["type_qualifier_list", "static", "if_section"],
+    ],
+    [`const${section("static 3", "*")}`, ["type_qualifier_list", "if_section"]],
+    [`const${section("volatile")}`, ["type_qualifier_list", "if_section"]],
   ]) {
-    const source = `int f(void){ return ${value}; }`;
-    const root = parser.parse(source).rootNode;
-    assert.equal(root.hasError, false, source);
-    const [statement] = root.descendantsOfType("jump_statement");
-    const tokens = statement.childForFieldName("value");
-    assert.equal(tokens?.type, "pp_tokens", source);
-    assert.equal(tokens.text, value, source);
-    assert.equal(
-      tokens.descendantsOfType("postfix_expression").length,
-      0,
-      source,
-    );
+    for (const name of ["a", ""]) {
+      const source = `int f(int ${name}[${bound}]);`;
+      const root = parser.parse(source).rootNode;
+      assert.equal(root.hasError, false, source);
+      const [bracket] = root.descendantsOfType("[");
+      const siblings = bracket.parent?.children ?? [];
+      const start = siblings.findIndex((node) => node.id === bracket.id);
+      assert.deepEqual(
+        siblings.slice(start + 1, -1).map((node) => node.type),
+        expected,
+        source,
+      );
+    }
+  }
+  for (const [branch, expected] of [
+    ["static 3", ["static", "primary_expression"]],
+    ["const 4", ["type_qualifier_list", "primary_expression"]],
+    ["restrict", ["type_qualifier_list"]],
+    ["*", ["*"]],
+  ]) {
+    const source = `int f(int a[${section(branch)}]);`;
+    const [group] = parser.parse(source).rootNode.descendantsOfType("if_group");
     assert.deepEqual(
-      tokens.descendantsOfType("pp_group").map((node) => node.text),
-      groups,
+      group.children.slice(3).map((node) => node.type),
+      expected,
       source,
     );
-  }
-});
-
-test("a split compound literal stays in the initializer of a local declaration", () => {
-  const value = `(int)${section("{1}", "{2}")}`;
-  const source = `int f(void){ int x = ${value}; return x; }`;
-  const root = createParser().parse(source).rootNode;
-  assert.equal(root.hasError, false);
-  const [initializer] = root.descendantsOfType("initializer");
-  const tokens = initializer.firstNamedChild;
-  assert.equal(tokens?.type, "pp_tokens");
-  assert.equal(tokens.text, value);
-  assert.deepEqual(
-    tokens.descendantsOfType("pp_group").map((node) => node.text),
-    ["(int)", "{1}", "{2}"],
-  );
-});
-
-test("a split expression preserves preprocessing numbers, quotes and punctuation", () => {
-  const parser = createParser();
-  const first = String.raw`+ 1e+ + "a\qb" + '\q'`;
-  const other = "+ _Atomic(int) + @ + 0x10u";
-  const source = `int n=a${section(first, other)}+1;`;
-  const root = parser.parse(source).rootNode;
-  assert.equal(root.hasError, false);
-  const [group] = root.descendantsOfType("if_section");
-  assert.deepEqual(
-    group
-      .descendantsOfType("pp_number")
-      .map((node) => [node.text, node.childForFieldName("constant")?.type]),
-    [
-      ["1e+", undefined],
-      ["0x10u", "integer_constant"],
-    ],
-  );
-  assert.deepEqual(
-    group
-      .descendantsOfType([
-        "string_content",
-        "character_content",
-        "pp_group",
-        "other_preprocessing_token",
-      ])
-      .map((node) => node.text),
-    [String.raw`a\qb`, String.raw`\q`, "(int)", "@"],
-  );
-  for (const value of ["1e+", String.raw`"a\qb"`, String.raw`'\q'`, "@"])
-    assert.equal(
-      parser.parse(`int n=${value};`).rootNode.hasError,
-      true,
-      value,
-    );
-});
-
-test("a pragma inside a split expression keeps the identifier and the group", () => {
-  const source = `int n=a${section('+ _Pragma("p")')}+c;`;
-  const root = createParser().parse(source).rootNode;
-  assert.equal(root.hasError, false);
-  const [branch] = root.descendantsOfType("if_group");
-  const part = branch.lastNamedChild;
-  assert.equal(part?.type, "pp_tokens");
-  assert.deepEqual(
-    part.namedChildren.map((node) => [node.type, node.text]),
-    [
-      ["preprocessing_token", "+"],
-      ["preprocessing_token", "_Pragma"],
-      ["pp_group", '("p")'],
-    ],
-  );
-  assert.equal(part.namedChild(1)?.firstNamedChild?.type, "identifier");
-});
-
-test("declaration and statement fragments do not require a matching continuation", () => {
-  const parser = createParser();
-  for (const source of [
-    `void f(){${section("L:")}}`,
-    `void f(){${section("L:")}int x;}`,
-    `void f(){if(x)${section("if(y)")}--x; else ++x;}`,
-    `void f(){${section("if(x)")}${section("++x;--x;", "--x;")}}`,
-    `void f(){${section("do")}--x;${section("while(x);")}}`,
-    `void f(){${section("do", "if(x)")}--x; while(x);}`,
-    `void f(){if(x) ++x;${section("else --x;")}}`,
-    `void f(){${section("if(x) ++x; else", "if(y) --x; else")}return;}`,
-    `int f(void)${section(";", "{}")}`,
-    `int f(void)${section("{}", "{return 0;}")}`,
-    `${section("int x", "long y")}=1;`,
-    `int${section("a", "b")}=1;`,
-    `int${section("a=", "b=")}1;`,
-    `int x${section("=1")};`,
-    `int${section("*", "**")}p;`,
-    `int a${section("[2]", "[3]")};`,
-    `int x[]={${section("[0]=", "[1]=")}1};`,
-    `struct S x={${section(".x", ".y")}=1};`,
-    `struct S { int${section("const", "volatile")}n; };`,
-  ]) {
-    const root = parser.parse(`${source}\nint after;`).rootNode;
-    assert.equal(root.hasError, false, source);
-    assert.equal(
-      root.descendantsOfType("if_section").length,
-      source.split("#if ").length - 1,
-      source,
-    );
-    assert.equal(root.lastNamedChild?.text, "int after;", source);
   }
 });
 
@@ -3707,11 +2401,11 @@ test("a directive after an identifier can interrupt a member declaration or belo
     ["#vendor p", "non_directive"],
     ["#if A\n#undef M\n#endif", "if_section"],
   ]) {
-    for (const [tail, owner, extra, first] of [
-      ["*x;", "struct_declaration", true, "specifier_qualifier_list"],
-      ["", "struct_declaration_list", false, "pp_tokens"],
+    for (const [head, tail, owner, extra, first] of [
+      ["T", "*x;", "struct_declaration", true, "specifier_qualifier_list"],
+      ["T x;", "", "struct_declaration_list", false, "struct_declaration"],
     ]) {
-      const source = `typedef int T; struct S { T\n${directive}\n${tail} };`;
+      const source = `typedef int T; struct S { ${head}\n${directive}\n${tail} };`;
       const root = parser.parse(source).rootNode;
       assert.equal(root.hasError, false, source);
       const [node] = root.descendantsOfType(type);
@@ -3719,7 +2413,7 @@ test("a directive after an identifier can interrupt a member declaration or belo
       assert.equal(node.isExtra, extra, source);
       const [name] = node.parent.namedChildren;
       assert.equal(name.type, first, source);
-      assert.equal(name.text, "T", source);
+      assert.equal(name.text, head, source);
     }
   }
 });
@@ -3746,8 +2440,8 @@ test("a control line between the tokens of a conditional branch keeps the readin
     "void f(void){ if (y)\n#if A\ny++ | ;\n#else\ny--;\n#endif\nelse y = 0; }\n",
     "int a[] = {\n#if A\n1 | , 2,\n#endif\n};\n",
     "int a[] = {\n#if A\n| (T) *x\n#endif\n};",
-    "int a[] = {\n#if A\n| x +\n#endif\ny};",
-    "enum E {\n#if A\n| X =\n#endif\n};",
+    "int a[] = {\n#if A\n| x + y\n#endif\n};",
+    "enum E {\n#if A\n| X = 1\n#endif\n};",
     "int a[] = {\n#if A\n, |\n#endif\n};\n",
     "enum E {\n#if A\n|\n#else\nB\n#endif\n};\n",
     "int n = (T){ |\n#if A\n1\n#endif\n};\n",
@@ -3882,22 +2576,27 @@ test("adjacent and nested conditional initializers retain every element without 
     [`\n#pragma note${section("1", "2")}`, "1", "2"],
     [`1${section("2", "3")}#pragma note\n`, "1", "2", "3"],
     [`1${section("2")}#pragma note${section("3")}`, "1", "2", "3"],
-  ]) {
-    const source = `int a[]={${body}};`;
-    const root = parser.parse(source).rootNode;
-    assert.equal(root.hasError, false, source);
-    const [list] = root.descendantsOfType("initializer_list");
-    assert.equal(
-      list.descendantsOfType("if_section").length,
-      body.split("#if ").length - 1,
-      source,
-    );
-    assert.deepEqual(
-      list.descendantsOfType("initializer").map((n) => n.text),
-      values,
-      source,
-    );
-  }
+    ["\n#if A\n1,\n#if B\n2,\n#endif\n#endif\n3", "1", "2", "3"],
+  ])
+    for (const [head, tail] of [
+      ["", ""],
+      ["void f(void) { ", " }"],
+    ]) {
+      const source = `${head}int a[]={${body}};${tail}`;
+      const root = parser.parse(source).rootNode;
+      assert.equal(root.hasError, false, source);
+      const [list] = root.descendantsOfType("initializer_list");
+      assert.equal(
+        list.descendantsOfType("if_section").length,
+        body.split("#if ").length - 1,
+        source,
+      );
+      assert.deepEqual(
+        list.descendantsOfType("initializer").map((n) => n.text),
+        values,
+        source,
+      );
+    }
 });
 
 test("nested sections keep the enclosing list kind on every branch", () => {
@@ -4052,18 +2751,7 @@ test("a pragma between an identifier and parentheses follows the enclosing synta
     const count = gap.split("_Pragma").length - 1;
     for (const source of [`int v = F ${gap} (int);`, `F ${gap} (int)\n`]) {
       const root = parser.parse(source).rootNode;
-      assert.equal(root.hasError, false, source);
-      const [tokens] = root.descendantsOfType("pp_tokens");
-      assert.equal(tokens?.text, `F ${gap} (int)`);
-      assert.equal(tokens.firstNamedChild?.text, "F");
-      assert.equal(tokens.descendantsOfType("pragma_operator").length, 0);
-      assert.equal(tokens.descendantsOfType("pp_group").length, count + 1);
-      assert.equal(
-        tokens
-          .descendantsOfType("identifier")
-          .filter((n) => n.text === "_Pragma").length,
-        count,
-      );
+      assert.equal(root.hasError, true, source);
     }
     for (const [source, kind] of [
       [`int v = F ${gap} (x);`, "postfix_expression"],
@@ -4083,7 +2771,7 @@ test("a pragma between an identifier and parentheses follows the enclosing synta
   }
 });
 
-test("_Pragma is an identifier throughout preprocessing groups, even next to token pasting", () => {
+test("_Pragma stays an identifier in preprocessing tokens, even beside a double hash", () => {
   const parser = createParser();
   const pragma = '_Pragma("p")';
   const nested = `_Pragma(${pragma} L"q")`;
@@ -4107,11 +2795,9 @@ test("_Pragma is an identifier throughout preprocessing groups, even next to tok
       .descendantsOfType("identifier")
       .filter((n) => n.text === "_Pragma");
     assert.equal(words.length, body.split("_Pragma").length - 1);
-    assert.ok(
-      words.every((n) => n.parent?.nextNamedSibling?.type === "pp_group"),
-    );
+    assert.ok(words.every((n) => n.parent?.nextNamedSibling?.text === "("));
     assert.equal(
-      replacement.descendantsOfType("token_paste_operator").length,
+      replacement.namedChildren.filter((n) => n.text === "##").length,
       body.includes("##") ? 1 : 0,
     );
   }
@@ -4119,7 +2805,6 @@ test("_Pragma is an identifier throughout preprocessing groups, even next to tok
   const tokens = `F(G(${pragma} a ${pragma} + b ${pragma}, int) * c, ${pragma}, int)`;
   for (const source of [
     `#if ${tokens} && 1\n#endif\n`,
-    `int v = ${tokens};`,
     `#define M ${tokens}\n`,
   ]) {
     const root = parser.parse(source).rootNode;

@@ -73,15 +73,10 @@ test("declarator roles follow local specifiers through parentheses, arrays, poin
     "int p(int x[3], int (*cb)(int y));",
     "struct S {int a[3]; int (*member)(int u); unsigned bit:3;};",
     "#if A1",
-    "typedef",
-    "#else",
-    "typedef",
-    "#endif",
     "long E;",
-    "#if A2",
-    "typedef",
+    "#else",
+    "long alternative;",
     "#endif",
-    "long ambiguous;",
     "typedef int",
     "#if A3",
     "L,",
@@ -91,7 +86,7 @@ test("declarator roles follow local specifiers through parentheses, arrays, poin
   for (const [role, names] of Object.entries({
     "type.definition": ["A", "B", "C", "D", "S", "L", "R"],
     function: ["f", "g", "p"],
-    variable: ["fp", "E", "ambiguous"],
+    variable: ["fp", "E", "alternative"],
     "variable.parameter": ["x", "cb", "y", "u"],
     "variable.member": ["a", "member", "bit"],
   }))
@@ -102,41 +97,27 @@ test("declarator roles follow local specifiers through parentheses, arrays, poin
     );
 });
 
-test("split headers and detached braces supply no function or label captures", () => {
+test("complete functions and labels keep their captures inside branches", () => {
   const source = [
     "#if A",
-    "int f(void)",
+    "int f(void){ L: goto L; }",
     "#else",
-    "int g(void)",
+    "int g(void){ M: goto M; }",
     "#endif",
-    "{",
-    "#ifdef B",
-    "L:",
-    "#else",
-    "M:",
-    "#endif",
-    "goto",
-    "#ifdef C",
-    "L",
-    "#else",
-    "M",
-    "#endif",
-    ";}",
-    "void complete(){ L: goto L; }",
+    "",
   ].join("\n");
   assert.deepEqual(
     identifierCaptures(source, "function").map(([text]) => text),
-    ["complete"],
+    ["f", "g"],
   );
   assert.deepEqual(
     identifierCaptures(source, "label").map(([text]) => text),
-    ["L", "L"],
+    ["L", "L", "M", "M"],
   );
 });
 
-test("operators inside a split value receive no C operator captures", () => {
-  const source =
-    "int n = 1\n#if A\n+\n#else\n-\n#endif\n2\n#if B\n? 3 : 4\n#endif\n;";
+test("operators in complete branch values have C operator captures", () => {
+  const source = "int n = \n#if A\n1 + 2\n#else\n1 - 2\n#endif\n;";
   const root = createParser().parse(source).rootNode;
   assert.equal(root.hasError, false);
   assert.deepEqual(
@@ -144,7 +125,7 @@ test("operators inside a split value receive no C operator captures", () => {
       .captures(root)
       .filter(({ name }) => name === "operator")
       .map(({ node }) => node.text),
-    ["="],
+    ["=", "+", "-"],
   );
 });
 
@@ -197,7 +178,7 @@ test("only the directive operand and C pragma operator are highlighted among pre
   const source = [
     '#define P(x) x ## _Pragma("p")',
     "#if CHECK(A) && defined(B)",
-    'int x = F(while(a), _Pragma("p"), int);',
+    '#define Q F(while(a), _Pragma("p"), int)',
     "#endif",
     '_Pragma("q") int y;',
   ].join("\n");
@@ -219,20 +200,8 @@ test("only the directive operand and C pragma operator are highlighted among pre
 
 const samples = [
   {
-    name: "detached record fragments stay neutral beside a complete definition and reference",
+    name: "a tag definition and a tag reference have distinct captures",
     spans: [
-      ["#if", "keyword.directive"],
-      [" ONE\nstruct S\n"],
-      ["#else", "keyword.directive"],
-      ["\nunion U\n"],
-      ["#endif", "keyword.directive"],
-      ["\n"],
-      ["{", "punctuation.bracket"],
-      ["int x"],
-      [";", "punctuation.delimiter"],
-      ["}", "punctuation.bracket"],
-      [";", "punctuation.delimiter"],
-      [" "],
       ["enum", "keyword.type"],
       [" "],
       ["E", "type.definition"],
@@ -249,15 +218,13 @@ const samples = [
     ],
   },
   {
-    name: "only recognized stringification and paste operators receive operator captures",
+    name: "only escapes are highlighted in replacement names next to hashes",
     checkFrom: "#x",
     spans: [
-      ["#define F(x) "],
-      ["#", "operator"],
-      ["x", "variable.parameter"],
-      [" #y "],
-      ["##", "operator"],
-      [" abc ##"],
+      ["#define F(x, p\\u03C0, ...) "],
+      ["#x #y ## abc ## p"],
+      ["\\u03C0", "string.escape"],
+      [" ## __VA_ARGS__"],
     ],
   },
   {
@@ -265,9 +232,8 @@ const samples = [
     checkFrom: "F(",
     spans: [
       ["int f(){return "],
-      ["F"],
+      ["F", "function.call"],
       ["(", "punctuation.bracket"],
-      [",", "punctuation.delimiter"],
       [")", "punctuation.bracket"],
       ["+", "operator"],
       ["0XfLLU", "number"],
@@ -280,18 +246,10 @@ const samples = [
     ],
   },
   {
-    name: "offsetof has C captures only when the arguments are expressions",
+    name: "offsetof with expression arguments has ordinary function call captures",
     checkFrom: "offsetof",
     spans: [
       ["int f(){return "],
-      ["offsetof"],
-      ["(", "punctuation.bracket"],
-      ["struct S"],
-      [",", "punctuation.delimiter"],
-      [" "],
-      ["x"],
-      [")", "punctuation.bracket"],
-      ["+", "operator"],
       ["offsetof", "function.call"],
       ["(", "punctuation.bracket"],
       ["T", "variable"],
@@ -306,19 +264,10 @@ const samples = [
     ],
   },
   {
-    name: "va_arg with a type keeps all identifiers neutral beside C operators",
-    checkFrom: "va_arg",
+    name: "shared declarator and expression names remain neutral beside C operators",
+    checkFrom: "T",
     spans: [
       ["void f(){"],
-      ["va_arg"],
-      ["(", "punctuation.bracket"],
-      ["ap"],
-      [",", "punctuation.delimiter"],
-      [" "],
-      ["int"],
-      [")", "punctuation.bracket"],
-      [";", "punctuation.delimiter"],
-      [" "],
       ["T"],
       [" "],
       ["*", "operator"],
@@ -383,7 +332,7 @@ const samples = [
       ["x", "variable.parameter"],
       [")", "punctuation.bracket"],
       [" "],
-      ["x", "variable.parameter"],
+      ["x"],
       ["\n"],
       ["int", "type.builtin"],
       [" "],
@@ -402,13 +351,13 @@ const samples = [
     ],
   },
   {
-    name: "replacement parameters keep their captures while other names stay neutral",
+    name: "all replacement names stay neutral even in call and member syntax",
     checkFrom: "apply(value)",
     spans: [
       ["#define M(apply, value) "],
-      ["apply", "variable.parameter"],
+      ["apply"],
       ["(", "punctuation.bracket"],
-      ["value", "variable.parameter"],
+      ["value"],
       [")", "punctuation.bracket"],
       [" + "],
       ["use"],
@@ -420,14 +369,14 @@ const samples = [
       ["field"],
       [",", "punctuation.delimiter"],
       [" "],
-      ["value", "variable.parameter"],
+      ["value"],
       [" + "],
       ["1e+", "number"],
       [")", "punctuation.bracket"],
     ],
   },
   {
-    name: "only parameters have identifier captures in a do while replacement",
+    name: "keywords and names in a do while replacement have no captures",
     checkFrom: "do {",
     spans: [
       ["#define M(x) "],
@@ -435,7 +384,7 @@ const samples = [
       ["{", "punctuation.bracket"],
       [" if "],
       ["(", "punctuation.bracket"],
-      ["x", "variable.parameter"],
+      ["x"],
       [")", "punctuation.bracket"],
       [" break"],
       [";", "punctuation.delimiter"],

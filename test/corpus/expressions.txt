@@ -1,5 +1,6 @@
 ==================
-An initializer split at an operator retains its tokens and nested section
+A conditional cannot supply the right operand of an unfinished sum
+:error
 ==================
 int x = 1 +
 #if A
@@ -8,47 +9,9 @@ int x = 1 +
 4
 #endif
 ;
-
 ---
 
-(translation_unit
-  (external_declaration
-    (declaration
-      specifiers: (declaration_specifiers
-        (type_specifier))
-      declarators: (init_declarator_list
-        (init_declarator
-          declarator: (declarator
-            (direct_declarator
-              name: (identifier)))
-          initializer: (initializer
-            (pp_tokens
-              (preprocessing_token
-                (pp_number
-                  constant: (integer_constant
-                    (integer_digits))))
-              (preprocessing_token)
-              (if_section
-                (if_group
-                  condition: (pp_tokens
-                    (identifier))
-                  (pp_tokens
-                    (preprocessing_token
-                      (pp_number
-                        constant: (integer_constant
-                          (integer_digits))))
-                    (preprocessing_token)
-                    (preprocessing_token
-                      (pp_number
-                        constant: (integer_constant
-                          (integer_digits))))))
-                (else_group
-                  (pp_tokens
-                    (preprocessing_token
-                      (pp_number
-                        constant: (integer_constant
-                          (integer_digits))))))
-                (endif_line)))))))))
+
 
 ==================
 Multiplication binds within addition and assignments associate right
@@ -122,51 +85,13 @@ _Static_assert(_Generic((int){2}, int: 1, default: 0), "type");
           (string_content))))))
 
 ==================
-A preprocessing group keeps each _Pragma spelling as an identifier
+A pragma operator cannot make a type into an argument expression
+:error
 ==================
 int f() { return F(_Pragma("p") int, _Pragma, a _Pragma("q") + 1); }
 ---
 
-(translation_unit
-  (external_declaration
-    (function_definition
-      specifiers: (declaration_specifiers
-        (type_specifier))
-      declarator: (declarator
-        (direct_declarator
-          (direct_declarator
-            function: (identifier))))
-      body: (compound_statement
-        (jump_statement
-          value: (pp_tokens
-            (preprocessing_token
-              (identifier))
-            (pp_group
-              (preprocessing_token
-                (identifier))
-              (pp_group
-                (preprocessing_token
-                  (string_literal
-                    (string_content))))
-              (preprocessing_token
-                (identifier))
-              (preprocessing_token)
-              (preprocessing_token
-                (identifier))
-              (preprocessing_token)
-              (preprocessing_token
-                (identifier))
-              (preprocessing_token
-                (identifier))
-              (pp_group
-                (preprocessing_token
-                  (string_literal
-                    (string_content))))
-              (preprocessing_token)
-              (preprocessing_token
-                (pp_number
-                  constant: (integer_constant
-                    (integer_digits)))))))))))
+
 
 ==================
 Adjacent literals keep separate source tokens
@@ -252,12 +177,32 @@ double x = f(1.0f16, 0x1p0Q);
                     (floating_suffix)))))))))))
 
 ==================
-A preprocessing group keeps both numbers and each comma, including a trailing one
+A trailing comma cannot end a call argument list
+:error
 ==================
-int f() { return F(0x1.fp-2L + 077ULL, int,); }
+int f() { return F(0x1.fp-2L + 077ULL,); }
+---
+
+
+
+==================
+A defined macro name still forms a call with expression arguments
+==================
+#define F(x, y) 0
+int f() { return F(a + b, c); }
 ---
 
 (translation_unit
+  (control_line
+    name: (identifier)
+    parameters: (macro_parameters
+      (identifier)
+      (identifier))
+    replacement: (replacement_list
+      (preprocessing_token
+        (pp_number
+          constant: (integer_constant
+            (integer_digits))))))
   (external_declaration
     (function_definition
       specifiers: (declaration_specifiers
@@ -268,52 +213,7 @@ int f() { return F(0x1.fp-2L + 077ULL, int,); }
             function: (identifier))))
       body: (compound_statement
         (jump_statement
-          value: (pp_tokens
-            (preprocessing_token
-              (identifier))
-            (pp_group
-              (preprocessing_token
-                (pp_number
-                  constant: (floating_constant
-                    (base_prefix)
-                    (significand
-                      (significand_digits)
-                      (decimal_point)
-                      (significand_digits))
-                    (exponent
-                      (exponent_marker)
-                      (exponent_sign)
-                      (exponent_digits))
-                    (floating_suffix))))
-              (preprocessing_token)
-              (preprocessing_token
-                (pp_number
-                  constant: (integer_constant
-                    (integer_digits)
-                    (integer_suffix))))
-              (preprocessing_token)
-              (preprocessing_token
-                (identifier))
-              (preprocessing_token))))))))
-
-==================
-Only the ordinary call parses its argument as an addition
-==================
-int f() { f(a + b); return F(a + b, int); }
----
-
-(translation_unit
-  (external_declaration
-    (function_definition
-      specifiers: (declaration_specifiers
-        (type_specifier))
-      declarator: (declarator
-        (direct_declarator
-          (direct_declarator
-            function: (identifier))))
-      body: (compound_statement
-        (expression_statement
-          (postfix_expression
+          value: (postfix_expression
             base: (primary_expression
               (identifier))
             arguments: (argument_expression_list
@@ -321,95 +221,22 @@ int f() { f(a + b); return F(a + b, int); }
                 left: (primary_expression
                   (identifier))
                 right: (primary_expression
-                  (identifier))))))
-        (jump_statement
-          value: (pp_tokens
-            (preprocessing_token
-              (identifier))
-            (pp_group
-              (preprocessing_token
-                (identifier))
-              (preprocessing_token)
-              (preprocessing_token
-                (identifier))
-              (preprocessing_token)
-              (preprocessing_token
+                  (identifier)))
+              (primary_expression
                 (identifier)))))))))
 
 ==================
-An operator outside an unresolved sequence keeps its two operands
+A macro name cannot supply a missing operator
+:error
 ==================
-int x = 0 F(if(x), int) + 2;
+int x = 0 PLUS 1;
 ---
 
-(translation_unit
-  (external_declaration
-    (declaration
-      specifiers: (declaration_specifiers
-        (type_specifier))
-      declarators: (init_declarator_list
-        (init_declarator
-          declarator: (declarator
-            (direct_declarator
-              name: (identifier)))
-          initializer: (initializer
-            (additive_expression
-              left: (pp_tokens
-                (preprocessing_token
-                  (pp_number
-                    constant: (integer_constant
-                      (integer_digits))))
-                (preprocessing_token
-                  (identifier))
-                (pp_group
-                  (preprocessing_token
-                    (identifier))
-                  (pp_group
-                    (preprocessing_token
-                      (identifier)))
-                  (preprocessing_token)
-                  (preprocessing_token
-                    (identifier))))
-              right: (primary_expression
-                (integer_constant
-                  (integer_digits))))))))))
+
 
 ==================
-File-scope preprocessing tokens keep parentheses and brackets around their own commas
+A file scope invocation must satisfy the declaration grammar
+:error
 ==================
-F(G(a + b), a[i,j], (a,b), int)
-
+EXPORT(1) T f(T a);
 ---
-
-(translation_unit
-  (pp_tokens
-    (preprocessing_token
-      (identifier))
-    (pp_group
-      (preprocessing_token
-        (identifier))
-      (pp_group
-        (preprocessing_token
-          (identifier))
-        (preprocessing_token)
-        (preprocessing_token
-          (identifier)))
-      (preprocessing_token)
-      (preprocessing_token
-        (identifier))
-      (pp_group
-        (preprocessing_token
-          (identifier))
-        (preprocessing_token)
-        (preprocessing_token
-          (identifier)))
-      (preprocessing_token)
-      (pp_group
-        (preprocessing_token
-          (identifier))
-        (preprocessing_token)
-        (preprocessing_token
-          (identifier)))
-      (preprocessing_token)
-      (preprocessing_token
-        (identifier)))))

@@ -187,6 +187,24 @@ test("literal leaves retain their physical spellings across escapes, trigraphs a
       ],
     },
     {
+      literal: '"\\\\ \n17\\\\ x\\??/\n1\\???/\n"',
+      type: "string_literal",
+      leaves: [
+        ['"', '"'],
+        ["escape_prefix", "\\"],
+        ["line_splice", "\\ \n"],
+        ["escape_digits", "17"],
+        ["escape_sequence", "\\\\"],
+        ["string_content", " x"],
+        ["escape_prefix", "\\"],
+        ["line_splice", "??/\n"],
+        ["escape_digits", "1"],
+        ["escape_sequence", "\\?"],
+        ["line_splice", "??/\n"],
+        ['"', '"'],
+      ],
+    },
+    {
       literal: "U'ab'",
       type: "character_constant",
       leaves: [
@@ -216,19 +234,67 @@ test("literal leaves retain their physical spellings across escapes, trigraphs a
       ],
     },
   ]) {
-    const root = parser.parse(`int x = ${literal};`).rootNode;
-    assert.equal(root.hasError, false, literal);
-    const [node] = root.descendantsOfType(type);
-    assert.equal(node.text, literal);
-    const items = node.children.flatMap((child) =>
-      child.childCount ? child.children : [child],
-    );
-    assert.deepEqual(
-      items.map((child) => [child.type, child.text]),
-      leaves,
-    );
-    assert.ok(items.every((child) => child.childCount === 0));
+    for (const source of [`int x = ${literal};`, `#error ${literal}\n`]) {
+      const root = parser.parse(source).rootNode;
+      assert.equal(root.hasError, false, source);
+      const [node] = root.descendantsOfType(type);
+      assert.equal(node?.text, literal, source);
+      const items = node.children.flatMap((child) =>
+        child.childCount ? child.children : [child],
+      );
+      assert.deepEqual(
+        items.map((child) => [child.type, child.text]),
+        leaves,
+        source,
+      );
+      assert.ok(items.every((child) => child.childCount === 0));
+    }
   }
+});
+
+test("every token after whitespace is found from its start position", () => {
+  const source = `
+struct S { int a ; char * b ; } ;
+enum E { A = 1 , B } ;
+static const int t [ ] = { 1 , [ 2 ] = A , M ( 3 ) } ;
+int main ( int argc , char * * argv ) {
+  int x = argc + 1 , * q = & x ;
+  for ( int i = 0 ; i < argc ; i ++ ) { g ( i , x ) ; }
+  if ( x == 1 ) return x ; else x = - 2 ;
+  while ( x -- ) h ( ) ;
+  switch ( x ) { case 1 : y ( ) ; break ; default : z = 3 ; }
+  do { w ( ) ; } while ( 0 ) ;
+  k = ( int ) x ; k = sizeof ( int ) ; F ( x ) + G ( y ) ;
+  return x ;
+}
+`;
+  const root = createParser().parse(source).rootNode;
+  assert.equal(root.hasError, false);
+  const leaves = (node) =>
+    node.childCount ? node.children.flatMap(leaves) : [node];
+  for (const leaf of leaves(root)) {
+    if (!/\s/.test(source[leaf.startIndex - 1])) continue;
+    const found = root.descendantForIndex(leaf.startIndex);
+    assert.deepEqual(
+      [found.type, found.startIndex, found.endIndex],
+      [leaf.type, leaf.startIndex, leaf.endIndex],
+      `${leaf.type} at ${leaf.startIndex}`,
+    );
+  }
+});
+
+test("a comment right after an item is found from its start position", () => {
+  const source = "/* a */int x;/* b */void f(void) { x;/* c */ }// d\n";
+  const root = createParser().parse(source).rootNode;
+  assert.equal(root.hasError, false);
+  const comments = root.descendantsOfType("comment");
+  assert.equal(comments.length, 4);
+  for (const comment of comments)
+    assert.equal(
+      root.descendantForIndex(comment.startIndex).parent?.id,
+      comment.id,
+      comment.text,
+    );
 });
 
 test("invalid replacement escapes preserve logical characters, splices and adjacent escaped quotes", () => {
@@ -237,9 +303,9 @@ test("invalid replacement escapes preserve logical characters, splices and adjac
     const literal = `"\\${splice}q\\x${splice}\\u12\\"b"`;
     const root = parser.parse(`#define M ('\\??'' ${literal})\n`).rootNode;
     assert.equal(root.hasError, false, literal);
-    const [group] = root.descendantsOfType("pp_group");
+    const [replacement] = root.descendantsOfType("replacement_list");
     assert.deepEqual(
-      group
+      replacement
         .descendantsOfType([
           "character_content",
           "string_content",
@@ -331,7 +397,6 @@ test("a name with universal character names ends before a separate or incomplete
       tokens: [
         ["identifier", "F"],
         ["identifier", "\\u03C0"],
-        ["stringification", "#\\u03C0"],
         ["identifier", "\\u03C0"],
         ["identifier", "\\u03C0"],
       ],
@@ -353,11 +418,7 @@ test("a name with universal character names ends before a separate or incomplete
     assert.equal(root.hasError, false, source);
     assert.deepEqual(
       root
-        .descendantsOfType([
-          "identifier",
-          "other_preprocessing_token",
-          "stringification",
-        ])
+        .descendantsOfType(["identifier", "other_preprocessing_token"])
         .map((node) => [node.type, node.text]),
       tokens,
       source,

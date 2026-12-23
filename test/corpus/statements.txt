@@ -1,5 +1,6 @@
 ==================
-A conditional label stays separate from the following return
+A conditional label needs a statement in its own branch
+:error
 ==================
 void f(){
 #if A
@@ -7,32 +8,13 @@ L:
 #endif
 return;
 }
-
 ---
 
-(translation_unit
-  (external_declaration
-    (function_definition
-      specifiers: (declaration_specifiers
-        (type_specifier))
-      declarator: (declarator
-        (direct_declarator
-          (direct_declarator
-            function: (identifier))))
-      body: (compound_statement
-        (if_section
-          (if_group
-            condition: (pp_tokens
-              (identifier))
-            (pp_tokens
-              (preprocessing_token
-                (identifier))
-              (preprocessing_token)))
-          (endif_line))
-        (jump_statement)))))
+
 
 ==================
-Conditional if fragments do not claim the following return or else
+An if header cannot take its body from outside the group
+:error
 ==================
 void f(){
 #if A
@@ -43,42 +25,9 @@ if(y)
 return;
 else ;
 }
-
 ---
 
-(translation_unit
-  (external_declaration
-    (function_definition
-      specifiers: (declaration_specifiers
-        (type_specifier))
-      declarator: (declarator
-        (direct_declarator
-          (direct_declarator
-            function: (identifier))))
-      body: (compound_statement
-        (if_section
-          (if_group
-            condition: (pp_tokens
-              (identifier))
-            (pp_tokens
-              (preprocessing_token
-                (identifier))
-              (pp_group
-                (preprocessing_token
-                  (identifier)))))
-          (else_group
-            (pp_tokens
-              (preprocessing_token
-                (identifier))
-              (pp_group
-                (preprocessing_token
-                  (identifier)))))
-          (endif_line))
-        (jump_statement)
-        (pp_tokens
-          (preprocessing_token
-            (identifier)))
-        (expression_statement)))))
+
 
 ==================
 An else belongs to the nearest unmatched if
@@ -320,4 +269,20 @@ A label cannot directly label a declaration in C17
 :error
 ==================
 void f(){ label: int x; }
+---
+
+
+
+==================
+A case label cannot be divided before its colon
+:error
+==================
+void f(void) {
+  case
+#if A
+  1: do g(); while (x);
+#else
+  2: { h(); }
+#endif
+}
 ---
