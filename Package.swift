@@ -1,10 +1,6 @@
 // swift-tools-version: 6.0
 
-import Foundation
 import PackageDescription
-
-let testFiles = try FileManager.default.contentsOfDirectory(
-  atPath: "\(Context.packageDirectory)/test/swift")
 
 let package = Package(
   name: "TreeSitterC",
@@ -31,7 +27,7 @@ let package = Package(
         .product(name: "SwiftTreeSitter", package: "swift-tree-sitter"),
       ],
       path: "test/swift",
-      exclude: testFiles.filter { $0.hasSuffix(".js") }
+      exclude: ["build.test.js"]
     ),
   ],
   cLanguageStandard: .c17
