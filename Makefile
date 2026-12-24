@@ -1,5 +1,5 @@
 NAME := tree-sitter-c
-VERSION := 0.9.0
+VERSION := 0.10.0
 DESCRIPTION := Tree-sitter grammar for C.
 HOMEPAGE_URL := https://github.com/konomanoasa/tree-sitter-c
 

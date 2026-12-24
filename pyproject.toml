@@ -1,6 +1,6 @@
 [project]
 name = "konomanoasa-tree-sitter-c"
-version = "0.9.0"
+version = "0.10.0"
 description = "Tree-sitter grammar for C."
 readme = "README.md"
 license = "MIT"
