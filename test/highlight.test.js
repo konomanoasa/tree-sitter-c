@@ -116,6 +116,26 @@ test("complete functions and labels keep their captures inside branches", () => 
   );
 });
 
+test("a goto label in any branch is a label and an ifdef name is not", () => {
+  const source = [
+    "void f(void){ goto",
+    "#ifdef A",
+    "L",
+    "#elif B",
+    "M",
+    "#else",
+    "#ifdef C",
+    "N",
+    "#endif",
+    "#endif",
+    "; }",
+  ].join("\n");
+  assert.deepEqual(
+    identifierCaptures(source, "label").map(([text]) => text),
+    ["L", "M", "N"],
+  );
+});
+
 test("operators in complete branch values have C operator captures", () => {
   const source = "int n = \n#if A\n1 + 2\n#else\n1 - 2\n#endif\n;";
   const root = createParser().parse(source).rootNode;
@@ -142,7 +162,7 @@ test("floating significands have the same leaf captures inside and outside a mac
     ["number.float", "decimal_point", "."],
     ["number.float", "significand_digits", "25"],
     ["number.float", "significand_digits", "1"],
-    ["number.float", "line_splice", "\\\n"],
+    ["number.float", "line_continuation", "\\"],
     ["number.float", "decimal_point", "."],
     ["number.float", "significand_digits", "25"],
   ]);
@@ -198,7 +218,57 @@ test("only the directive operand and C pragma operator are highlighted among pre
   );
 });
 
+test("only standalone continuations receive a special punctuation capture", () => {
+  const source =
+    "\\\n\\\n\\\n#define F??/ \r\n(x) x\\\ny \\\n + 1\nint a\\\n\\u03C0;\\\n";
+  const root = createParser().parse(source).rootNode;
+  assert.equal(root.hasError, false);
+  assert.deepEqual(
+    highlightQuery
+      .captures(root)
+      .filter(({ name }) => name === "punctuation.special")
+      .map(({ node }) => [node.startIndex, node.text]),
+    [
+      [0, "\\"],
+      [2, "\\"],
+      [4, "\\"],
+      [source.indexOf("??/"), "??/"],
+      [source.indexOf("\\\n +"), "\\"],
+      [source.lastIndexOf("\\"), "\\"],
+    ],
+  );
+});
+
 const samples = [
+  {
+    name: "joined tokens retain their usual colors and a continuation between tokens covers only the marker",
+    spans: [
+      ["in\\", "type.builtin"],
+      ["\n"],
+      ["t", "type.builtin"],
+      [" "],
+      ["??/", "punctuation.special"],
+      [" \t\n"],
+      ["fo\\", "variable"],
+      ["\n"],
+      ["o", "variable"],
+      ["=", "operator"],
+      ["1", "number"],
+      ["<\\", "operator"],
+      ["\n"],
+      ["<", "operator"],
+      ["2", "number"],
+      [";", "punctuation.delimiter"],
+      [" "],
+      ["/\\", "comment"],
+      ["\n"],
+      ["*a\\", "comment"],
+      ["\n"],
+      ["b*\\", "comment"],
+      ["\n"],
+      ["/", "comment"],
+    ],
+  },
   {
     name: "a tag definition and a tag reference have distinct captures",
     spans: [
@@ -501,13 +571,14 @@ for (const { name, spans, checkFrom } of samples) {
         for (const char of decoded) actual.push([char, stack.at(-1) ?? ""]);
       }
     }
-    assert.equal(actual.map(([char]) => char).join(""), source);
+    const text = actual.map(([char]) => char).join("");
+    assert.equal(text.replace(/\n$/, ""), source);
     const start = checkFrom === undefined ? 0 : source.indexOf(checkFrom);
     assert.ok(start >= 0);
     const expected = spans.flatMap(([text, scope]) =>
       [...text].map((char) => [char, scope ?? ""]),
     );
-    assert.deepEqual(actual.slice(start), expected.slice(start));
+    assert.deepEqual(actual.slice(start, source.length), expected.slice(start));
   });
 }
 

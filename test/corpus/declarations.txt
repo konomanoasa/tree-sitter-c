@@ -116,6 +116,7 @@ t あ;
 0:3 - 1:1         specifiers: declaration_specifiers
 0:3 - 1:1           type_specifier
 0:3 - 1:1             "int"
+0:5 - 0:6               continuation: line_continuation `\\`
 1:2 - 1:5         declarators: init_declarator_list
 1:2 - 1:5           init_declarator
 1:2 - 1:5             declarator: declarator

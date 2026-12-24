@@ -21,6 +21,8 @@ const sources = [
   "bindings/c/tree_sitter/tree-sitter-c.h",
   "bindings/go/scanner.c",
   "bindings/swift/c.h",
+  "src/input.h",
+  "src/source.h",
   scanner,
   binding,
   contract,

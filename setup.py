@@ -20,6 +20,8 @@ setup(
             ],
             include_dirs=["src"],
             depends=[
+                "src/input.h",
+                "src/source.h",
                 "src/tokens.h",
                 "src/tree_sitter/alloc.h",
                 "src/tree_sitter/parser.h",

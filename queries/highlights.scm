@@ -1,6 +1,15 @@
+(translation_unit
+  (line_continuation) @punctuation.special)
+
+(_
+  (_
+    !continuation
+    (line_continuation) @punctuation.special))
+
 (comment
   [
     (comment_start)
+    (line_continuation)
     (comment_text)
     "*/"
   ] @comment)
@@ -13,21 +22,21 @@
     (base_prefix)
     (integer_digits)
     (integer_suffix)
-    (line_splice)
+    (line_continuation)
   ] @number)
 
 (floating_constant
   [
     (base_prefix)
     (floating_suffix)
-    (line_splice)
+    (line_continuation)
   ] @number.float)
 
 (significand
   [
     (significand_digits)
     (decimal_point)
-    (line_splice)
+    (line_continuation)
   ] @number.float)
 
 (exponent
@@ -35,21 +44,21 @@
     (exponent_marker)
     (exponent_sign)
     (exponent_digits)
-    (line_splice)
+    (line_continuation)
   ] @number.float)
 
 (character_constant
   [
     (encoding_prefix)
     (character_content)
-    (line_splice)
+    (line_continuation)
   ] @character)
 
 (string_literal
   [
     (encoding_prefix)
     (string_content)
-    (line_splice)
+    (line_continuation)
   ] @string)
 
 (escape_sequence
@@ -58,7 +67,7 @@
 (escape_sequence
   [
     (escape_prefix)
-    (line_splice)
+    (line_continuation)
     (escape_digits)
   ] @string.escape)
 
@@ -302,6 +311,32 @@
 
 (_
   label: [
+    (identifier
+      !part) @label
+    (identifier
+      (identifier_text) @label)
+  ])
+
+(if_group
+  condition: (_)
+  [
+    (identifier
+      !part) @label
+    (identifier
+      (identifier_text) @label)
+  ])
+
+(elif_group
+  condition: (_)
+  [
+    (identifier
+      !part) @label
+    (identifier
+      (identifier_text) @label)
+  ])
+
+(else_group
+  [
     (identifier
       !part) @label
     (identifier

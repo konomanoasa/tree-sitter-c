@@ -63,6 +63,7 @@ A double colon spans a splice and respects neighboring bracket digraphs
 0:13 - 0:14           identifier `b`
 0:15 - 1:1          preprocessing_token
 0:15 - 1:1            "::"
+0:16 - 0:17             continuation: line_continuation `\\`
 1:2  - 1:4          preprocessing_token
 1:2  - 1:4            "::"
 1:4  - 1:5          preprocessing_token
@@ -125,7 +126,8 @@ int next;
 (translation_unit
   (comment
     (comment_start)
-    (comment_text))
+    (comment_text
+      continuation: (line_continuation)))
   (external_declaration
     (declaration
       specifiers: (declaration_specifiers
@@ -163,7 +165,7 @@ A character constant in a replacement list owns its spliced text and octal escap
         (character_constant
           (encoding_prefix)
           (character_content)
-          (line_splice)
+          continuation: (line_continuation)
           (escape_sequence
             (escape_prefix)
             digits: (escape_digits))
@@ -224,7 +226,7 @@ Includes distinguish header names from unexpanded operands
     argument: (pp_tokens
       (preprocessing_token
         (string_literal
-          (line_splice)))))
+          continuation: (line_continuation)))))
   (control_line
     argument: (pp_tokens
       (preprocessing_token
@@ -941,6 +943,7 @@ Only an adjacent parenthesis starts macro parameters
       (preprocessing_token)))
   (control_line
     name: (identifier)
+    (line_continuation)
     parameters: (macro_parameters
       (identifier))
     replacement: (replacement_list
@@ -1066,6 +1069,7 @@ Object-like replacements can start immediately after the macro name or a splice
             (integer_digits))))))
   (control_line
     name: (identifier)
+    (line_continuation)
     replacement: (replacement_list
       (preprocessing_token)
       (preprocessing_token

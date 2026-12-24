@@ -12,7 +12,7 @@ void (*ts_current_free)(void *) = free;
 typedef struct {
   TSLexer lexer;
   const char *source;
-  size_t length, position, end;
+  size_t length, position, start, end;
   bool valid[TOKEN_COUNT];
   void *state;
 } Input;
@@ -23,10 +23,10 @@ static bool mock_eof(const TSLexer *lexer) {
 }
 
 static void mock_advance(TSLexer *lexer, bool skip) {
-  (void)skip;
   Input *input = (Input *)lexer;
   assert(!mock_eof(lexer));
   ++input->position;
+  if (skip) input->start = input->position;
   lexer->lookahead = (unsigned char)input->source[input->position];
 }
 
@@ -50,13 +50,14 @@ static Input begin(const char *source) {
 
 static size_t
 expect_token(Input *input, enum Token token, const char *spelling) {
-  size_t start = input->position;
+  input->start = input->position;
   assert(tree_sitter_c_external_scanner_scan(
     input->state,
     &input->lexer,
     input->valid
   ));
   assert(input->lexer.result_symbol == token);
+  const size_t start = input->start;
   assert(input->end == start + strlen(spelling));
   assert(memcmp(input->source + start, spelling, strlen(spelling)) == 0);
   size_t read_end = input->position;
@@ -89,12 +90,16 @@ static void trigraph_splice_preserves_the_raw_keyword_range(void) {
     "in?"
     "?/\r\nt x;"
   );
+  expect_token(&input, TOK_KW_INT, "in");
+  restore(&input);
   expect_token(
     &input,
-    TOK_KW_INT,
-    "in?"
-    "?/\r\nt"
+    TOK_INNER_JOIN,
+    "?"
+    "?/"
   );
+  restore(&input);
+  expect_token(&input, TOK_SOURCE_TEXT, "\r\nt");
   expect_token(&input, TOK_LAYOUT, " ");
   expect_token(&input, TOK_IDENTIFIER, "x");
   expect_token(&input, TOK_P_SEMI, ";");
@@ -127,7 +132,8 @@ static void restored_macro_name_state_preserves_adjacency_across_splice(void) {
   expect_token(&input, TOK_LAYOUT, " ");
   expect_token(&input, TOK_IDENTIFIER, "F");
   restore(&input);
-  expect_token(&input, TOK_LAYOUT, "\\\n");
+  expect_token(&input, TOK_LINE_CONTINUATION, "\\");
+  expect_token(&input, TOK_LAYOUT, "\n");
   expect_token(&input, TOK_MACRO_OPEN, "(");
   finish(&input);
 }
@@ -162,9 +168,6 @@ static void restored_replacement_keeps_individual_tokens_until_newline(void) {
 }
 
 static void line_comment_ends_at_the_unspliced_newline_or_eof(void) {
-  const char *spelling = "//?"
-                         "?"
-                         "?/\r\n  //next";
   Input input = begin(
     "//?"
     "?"
@@ -172,20 +175,31 @@ static void line_comment_ends_at_the_unspliced_newline_or_eof(void) {
   );
   expect_token(&input, TOK_COMMENT_START, "//");
   restore(&input);
-  expect_token(&input, TOK_COMMENT_TEXT, spelling + 2);
-  expect_token(&input, TOK_LINE_COMMENT_END, "");
+  expect_token(&input, TOK_COMMENT_TEXT, "?");
+  expect_token(
+    &input,
+    TOK_INNER_JOIN,
+    "?"
+    "?/"
+  );
+  expect_token(&input, TOK_SOURCE_TEXT, "\r\n  //next");
+  expect_token(&input, TOK_COMMENT_END, "");
   expect_token(&input, TOK_LAYOUT, "\r\n");
   expect_token(&input, TOK_KW_INT, "int");
   finish(&input);
   input = begin("//x\\\n");
   expect_token(&input, TOK_COMMENT_START, "//");
-  expect_token(&input, TOK_COMMENT_TEXT, "x\\\n");
-  expect_token(&input, TOK_LINE_COMMENT_END, "");
+  expect_token(&input, TOK_COMMENT_TEXT, "x");
+  expect_token(&input, TOK_PART_JOIN, "\\");
+  expect_token(&input, TOK_LAYOUT, "\n");
+  expect_token(&input, TOK_COMMENT_END, "");
   finish(&input);
   input = begin("//x\\\nint hidden;\nint");
   expect_token(&input, TOK_COMMENT_START, "//");
-  expect_token(&input, TOK_COMMENT_TEXT, "x\\\nint hidden;");
-  expect_token(&input, TOK_LINE_COMMENT_END, "");
+  expect_token(&input, TOK_COMMENT_TEXT, "x");
+  expect_token(&input, TOK_INNER_JOIN, "\\");
+  expect_token(&input, TOK_SOURCE_TEXT, "\nint hidden;");
+  expect_token(&input, TOK_COMMENT_END, "");
   expect_token(&input, TOK_LAYOUT, "\n");
   expect_token(&input, TOK_KW_INT, "int");
   finish(&input);
@@ -198,6 +212,7 @@ static void restored_atomic_context_distinguishes_the_pragma_parentheses(void) {
   expect_token(&input, TOK_DIRECTIVE_HASH, "#");
   restore(&input);
   expect_token(&input, TOK_DIRECTIVE_END, "\n");
+  expect_token(&input, TOK_LAYOUT, "");
   expect_token(&input, TOK_KW__PRAGMA, "_Pragma");
   expect_token(&input, TOK_P_LPAREN, "(");
   expect_token(&input, TOK_ENCODING_PREFIX, "u8");
@@ -223,7 +238,10 @@ directive_markers_keep_their_range_across_comments_and_splices(void) {
   expect_token(&input, TOK_IF_HASH, "%:");
   expect_token(&input, TOK_COMMENT_START, "/*");
   expect_token(&input, TOK_BLOCK_COMMENT_END, "*/");
-  expect_token(&input, TOK_PP_IF, "i\\\nf");
+  expect_token(&input, TOK_COMMENT_END, "");
+  expect_token(&input, TOK_PP_IF, "i");
+  expect_token(&input, TOK_INNER_JOIN, "\\");
+  expect_token(&input, TOK_SOURCE_TEXT, "\nf");
   expect_token(&input, TOK_LAYOUT, " ");
   expect_token(&input, TOK_IDENTIFIER, "X");
   expect_token(&input, TOK_DIRECTIVE_END, "\n");
@@ -234,7 +252,7 @@ directive_markers_keep_their_range_across_comments_and_splices(void) {
   expect_token(&input, TOK_EXTRA_DIRECTIVE_HASH, "#");
   expect_token(&input, TOK_COMMENT_START, "//");
   expect_token(&input, TOK_COMMENT_TEXT, " if");
-  expect_token(&input, TOK_LINE_COMMENT_END, "");
+  expect_token(&input, TOK_COMMENT_END, "");
   expect_token(&input, TOK_DIRECTIVE_END, "\n");
   finish(&input);
 }
@@ -244,19 +262,20 @@ transparent_lookahead_preserves_a_long_comment_after_the_hash(void) {
   const char *comment = " a directive name may follow a long comment ";
   Input input =
     begin("#/* a directive name may follow a long comment */if X\n#endif\n");
-  input.valid[TOK_TRANSPARENT_START] = false;
+  input.valid[TOK_EXTRA_BEGIN] = false;
   assert(
     !tree_sitter_c_external_scanner_scan(input.state, &input.lexer, input.valid)
   );
   input.position = 0;
   input.lexer.lookahead = '#';
-  input.valid[TOK_TRANSPARENT_START] = true;
-  expect_token(&input, TOK_TRANSPARENT_START, "");
+  input.valid[TOK_EXTRA_BEGIN] = true;
+  expect_token(&input, TOK_EXTRA_BEGIN, "");
   expect_token(&input, TOK_IF_HASH, "#");
   expect_token(&input, TOK_COMMENT_START, "/*");
   expect_token(&input, TOK_COMMENT_TEXT, comment);
   restore(&input);
   expect_token(&input, TOK_BLOCK_COMMENT_END, "*/");
+  expect_token(&input, TOK_COMMENT_END, "");
   expect_token(&input, TOK_PP_IF, "if");
   expect_token(&input, TOK_LAYOUT, " ");
   expect_token(&input, TOK_IDENTIFIER, "X");
@@ -269,10 +288,10 @@ transparent_lookahead_preserves_a_long_comment_after_the_hash(void) {
 
 static void transparent_marker_and_nesting_survive_scanner_restoration(void) {
   Input input = begin("#if X\n#if Y\n#endif\n#endif\n");
-  expect_token(&input, TOK_TRANSPARENT_START, "");
+  expect_token(&input, TOK_EXTRA_BEGIN, "");
   restore(&input);
   for (int i = 0; i < 2; ++i) {
-    if (i) expect_token(&input, TOK_TRANSPARENT_START, "");
+    if (i) expect_token(&input, TOK_EXTRA_BEGIN, "");
     expect_token(&input, TOK_IF_HASH, "#");
     expect_token(&input, TOK_PP_IF, "if");
     expect_token(&input, TOK_LAYOUT, " ");
@@ -331,6 +350,119 @@ static void identifier_lists_restart_only_at_branches_with_content(void) {
   }
 }
 
+static void an_assignment_operator_is_supplied_only_before_an_operand(void) {
+  const struct {
+    const char *source;
+    bool compound_assignment, supplied;
+  } cases[] = {
+    {"= a", true, true},
+    {"=\n#if A\n;\n#endif\n", true, true},
+    {"= ,", false, true},
+    {"=;", true, false},
+    {"= /**/ ]", true, false},
+    {"=\n#define A\n,", true, false}
+  };
+  for (size_t i = 0; i < COUNT(cases); ++i) {
+    Input input = begin(cases[i].source);
+    input.valid[TOK_P_MUL_ASSIGN] = cases[i].compound_assignment;
+    assert(
+      tree_sitter_c_external_scanner_scan(
+        input.state,
+        &input.lexer,
+        input.valid
+      ) == cases[i].supplied
+    );
+    tree_sitter_c_external_scanner_destroy(input.state);
+  }
+}
+
+static void a_comma_before_the_end_of_a_list_is_a_separate_token(void) {
+  const struct {
+    const char *source;
+    bool allowed, trailing;
+  } cases[] = {
+    {", 1", true, false},
+    {", .x", true, false},
+    {",\n#if A\n1\n#endif\n}", true, false},
+    {", }", false, false},
+    {", }", true, true},
+    {",/**/\n#define M ,\n%>", true, true},
+    {",\n#if A\n#endif\n _Pragma(\"p\") ...", true, true},
+    {",\n#else\n1", true, true},
+    {",\\\n", true, true}
+  };
+  for (size_t i = 0; i < COUNT(cases); ++i) {
+    Input input = begin(cases[i].source);
+    input.valid[TOK_TRAILING_COMMA] = cases[i].allowed;
+    expect_token(
+      &input,
+      cases[i].trailing ? TOK_TRAILING_COMMA : TOK_P_COMMA,
+      ","
+    );
+    tree_sitter_c_external_scanner_destroy(input.state);
+  }
+}
+
+static void only_space_within_a_line_is_padding_of_the_next_token(void) {
+  Input input = begin(" a b\n\t c\n #define M (\n d ");
+  input.valid[TOK_NAME_END] = input.valid[TOK_EXPRESSION_START] = false;
+  input.valid[TOK_INVALID_TOKEN] = false;
+  expect_token(&input, TOK_LAYOUT, " ");
+  expect_token(&input, TOK_IDENTIFIER, "a");
+  input.valid[TOK_INVALID_TOKEN] = true;
+  expect_token(&input, TOK_LAYOUT, " ");
+  input.valid[TOK_INVALID_TOKEN] = false;
+  expect_token(&input, TOK_IDENTIFIER, "b");
+  expect_token(&input, TOK_LAYOUT, "\n\t ");
+  expect_token(&input, TOK_IDENTIFIER, "c");
+  expect_token(&input, TOK_LAYOUT, "\n ");
+  expect_token(&input, TOK_DIRECTIVE_HASH, "#");
+  expect_token(&input, TOK_PP_DEFINE, "define");
+  expect_token(&input, TOK_IDENTIFIER, "M");
+  expect_token(&input, TOK_P_LPAREN, "(");
+  expect_token(&input, TOK_DIRECTIVE_END, "\n");
+  expect_token(&input, TOK_LAYOUT, " ");
+  expect_token(&input, TOK_IDENTIFIER, "d");
+  expect_token(&input, TOK_LAYOUT, "");
+  finish(&input);
+}
+
+static void
+a_token_is_recorded_only_where_a_parenthesis_or_recovery_needs_it(void) {
+  const struct {
+    const char *source, *spelling;
+    enum Token token;
+    bool recorded;
+  } cases[] = {
+    {"a(b)", "a", TOK_IDENTIFIER, true},
+    {"a b", "a", TOK_IDENTIFIER, false},
+    {"sizeof (a)", "sizeof", TOK_KW_SIZEOF, true},
+    {"sizeof a", "sizeof", TOK_KW_SIZEOF, false},
+    {"_Alignas(a)", "_Alignas", TOK_KW__ALIGNAS, true},
+    {"_Alignas a", "_Alignas", TOK_KW__ALIGNAS, false},
+    {")(a)", ")", TOK_P_RPAREN, true},
+    {") /**/\n#define M\n(a)", ")", TOK_P_RPAREN, true},
+    {") a", ")", TOK_P_RPAREN, false},
+    {") {", ")", TOK_P_RPAREN, false},
+    {")\n#if A\n(a)\n#endif\n", ")", TOK_P_RPAREN, false},
+    {")", ")", TOK_P_RPAREN, false},
+    {"- (a)", "-", TOK_P_MINUS, true},
+    {"- {", "-", TOK_P_MINUS, true},
+    {"- a", "-", TOK_P_MINUS, false},
+    {"-;", "-", TOK_P_MINUS, false},
+    {"; a", ";", TOK_P_SEMI, true}
+  };
+  for (size_t i = 0; i < COUNT(cases); ++i) {
+    Input input = begin(cases[i].source), other = begin("] a");
+    expect_token(&input, cases[i].token, cases[i].spelling);
+    expect_token(&other, TOK_P_RBRACKET, "]");
+    const int order = memcmp(input.state, other.state, sizeof(Scanner));
+    assert((order != 0) == cases[i].recorded);
+    tree_sitter_c_external_scanner_destroy(input.state);
+    tree_sitter_c_external_scanner_destroy(other.state);
+  }
+}
+
 static void a_later_branch_with_code_selects_a_structural_section(void) {
   Input input =
     begin("#if X\n#if Y\n#pragma once\n#endif\n#else\nint x;\n#endif\n");
@@ -345,7 +477,9 @@ static void a_later_branch_with_code_selects_a_structural_section(void) {
 
 static void a_dollar_and_splice_stay_inside_an_identifier(void) {
   Input input = begin("p$\\\nq+z");
-  expect_token(&input, TOK_IDENTIFIER, "p$\\\nq");
+  expect_token(&input, TOK_IDENTIFIER, "p$");
+  expect_token(&input, TOK_INNER_JOIN, "\\");
+  expect_token(&input, TOK_SOURCE_TEXT, "\nq");
   expect_token(&input, TOK_P_PLUS, "+");
   expect_token(&input, TOK_IDENTIFIER, "z");
   finish(&input);
@@ -355,12 +489,15 @@ static void restored_numeric_parts_keep_their_original_ranges(void) {
   Input input = begin("0X\\\n1\\\n.\\\nefP-20L");
   expect_token(&input, TOK_BASE_PREFIX, "0X");
   restore(&input);
-  expect_token(&input, TOK_NUMBER_SPLICE, "\\\n");
+  expect_token(&input, TOK_PART_JOIN, "\\");
+  expect_token(&input, TOK_LAYOUT, "\n");
   expect_token(&input, TOK_SIGNIFICAND_DIGITS, "1");
-  expect_token(&input, TOK_SIGNIFICAND_SPLICE, "\\\n");
+  expect_token(&input, TOK_SIGNIFICAND_JOIN, "\\");
+  expect_token(&input, TOK_LAYOUT, "\n");
   expect_token(&input, TOK_DECIMAL_POINT, ".");
   restore(&input);
-  expect_token(&input, TOK_SIGNIFICAND_SPLICE, "\\\n");
+  expect_token(&input, TOK_SIGNIFICAND_JOIN, "\\");
+  expect_token(&input, TOK_LAYOUT, "\n");
   expect_token(&input, TOK_FRACTION_DIGITS, "ef");
   expect_token(&input, TOK_EXPONENT_MARKER, "P");
   restore(&input);
@@ -380,9 +517,12 @@ static void restored_escapes_stop_at_the_last_logical_digit(void) {
   expect_token(&input, TOK_ESCAPE_DIGITS, "123");
   expect_token(&input, TOK_LITERAL_TEXT, "4");
   expect_token(&input, TOK_ESCAPE_PREFIX, "\\u");
-  expect_token(&input, TOK_LINE_SPLICE, "\\\n");
+  expect_token(&input, TOK_PART_JOIN, "\\");
+  expect_token(&input, TOK_LAYOUT, "\n");
   restore(&input);
-  expect_token(&input, TOK_ESCAPE_DIGITS, "00\\\na0");
+  expect_token(&input, TOK_ESCAPE_DIGITS, "00");
+  expect_token(&input, TOK_INNER_JOIN, "\\");
+  expect_token(&input, TOK_SOURCE_TEXT, "\na0");
   expect_token(&input, TOK_LITERAL_TEXT, "f");
   expect_token(&input, TOK_LITERAL_CLOSE, "\"");
   finish(&input);
@@ -395,6 +535,10 @@ int main(void) {
   a_dollar_and_splice_stay_inside_an_identifier();
   identifier_list_lookahead_keeps_the_open_paren_range();
   identifier_lists_restart_only_at_branches_with_content();
+  an_assignment_operator_is_supplied_only_before_an_operand();
+  a_comma_before_the_end_of_a_list_is_a_separate_token();
+  only_space_within_a_line_is_padding_of_the_next_token();
+  a_token_is_recorded_only_where_a_parenthesis_or_recovery_needs_it();
   a_later_branch_with_code_selects_a_structural_section();
   transparent_lookahead_preserves_a_long_comment_after_the_hash();
   transparent_marker_and_nesting_survive_scanner_restoration();

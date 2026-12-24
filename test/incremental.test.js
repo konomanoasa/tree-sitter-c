@@ -26,6 +26,18 @@ const nestedBranches = "#if BODY\n#if META\n#pragma n\n#endif\n".repeat(
 const questionMarkCount = 514;
 const histories = [
   {
+    name: "editing a continuation moves it between an extra, a keyword, and the middle of an identifier",
+    source: "int \\\nfoo; /*a*/\nint y;",
+    edits: [
+      { remove: "t \\\n", insert: "??/ \r\nt ", hasError: false },
+      { remove: "??/ \r\nt fo", insert: "t fo\\\n\\\n", hasError: false },
+      { remove: "o\\\n", insert: "𝒜??/\n", hasError: false },
+      { remove: "/*a*/", insert: "/\\\n*a\\\nb*??/\n/", hasError: false },
+      { remove: "\\\nb", insert: "b", hasError: false },
+      { remove: "/\\\n*ab*??/\n/", insert: "//ab", hasError: false },
+    ],
+  },
+  {
     name: "an omitted comma or operator triggers recovery until both are restored",
     source: "int a[] = { L(I), M(I), 2 }; int n = 0 + 1;",
     edits: [
@@ -198,6 +210,14 @@ const histories = [
     ],
   },
   {
+    name: "adding and removing a final brace in a macro leaves the next declaration intact",
+    source: "#define M(v) { ITEM(v[0]), ITEM(v[1])\nint after;\n",
+    edits: [
+      { remove: ")\n", insert: ") }\n", hasError: false },
+      { remove: " }\n", insert: "\n", hasError: false },
+    ],
+  },
+  {
     name: "unmatched brackets in a replacement stay independent after edits",
     source: "#define M [F(G([,x),},int)]\nint after;",
     edits: [
@@ -207,6 +227,23 @@ const histories = [
       { remove: "},int)", insert: "},int", hasError: false },
       { remove: "},int]", insert: "},int)]", hasError: false },
       { remove: "G((a,b),x)", insert: "G([,x)", hasError: false },
+    ],
+  },
+  {
+    name: "a comma leaves its list when edits remove every element after it",
+    source:
+      "int a[] = { 1, /* gap */\n#pragma p\n2 };\nint f(int a, int b, ...);\nint after;",
+    edits: [
+      { remove: "2 }", insert: "}", hasError: false },
+      {
+        remove: "\n}",
+        insert: "\n#if X\n2,\n#endif\n}",
+        hasError: false,
+      },
+      { remove: "2,\n", insert: "", hasError: false },
+      { remove: "#endif\n}", insert: "#endif\n3 }", hasError: false },
+      { remove: " int b,", insert: "", hasError: false },
+      { remove: "int a, ...", insert: "int a, int c", hasError: false },
     ],
   },
   {
@@ -280,6 +317,7 @@ const histories = [
     name: "adding and removing the operand of a pointer cast changes the second call argument",
     source: "int g(void){return f(v, /*gap*/ (B)(A)(U*)*p);} int after;",
     edits: [
+      { remove: "(A)", insert: "(V)", hasError: false },
       { remove: "*p)", insert: "*p, int)", hasError: true },
       { remove: "*p, int)", insert: ")", hasError: true },
       { remove: "/*gap*/ ", insert: "", hasError: true },
@@ -799,6 +837,7 @@ const histories = [
     name: "a conditional section regains its closing directive after repair",
     source: "#if A\nint x;\n#else\nint y;\n#endif\n",
     edits: [
+      { remove: "x;", insert: "z;", hasError: false },
       { remove: "#endif", insert: "", hasError: true },
       { remove: "y;\n\n", insert: "y;\n#endif\n", hasError: false },
     ],
@@ -869,6 +908,33 @@ const histories = [
       { remove: "#endif\n);", insert: "/* c */\n#endif\n);", hasError: false },
       { remove: "/* c */\n", insert: "", hasError: false },
     ],
+  },
+  {
+    name: "directives inserted after a comment or pragma join the list before its closing brace",
+    source:
+      'struct S { T; _Pragma("p") };\nenum E {\n#define M\n/* c */\n};\nint after;',
+    edits: [
+      {
+        remove: "};\nenum",
+        insert: "\n#define N\n};\nenum",
+        hasError: false,
+      },
+      {
+        remove: "};\nint",
+        insert: "#if A\n#endif\n};\nint",
+        hasError: false,
+      },
+      { remove: "#if A\n", insert: "#if A\nB,\n", hasError: false },
+      { remove: "B,\n", insert: "", hasError: false },
+      { remove: "#if A\n#endif\n", insert: "", hasError: false },
+      { remove: "\n#define N\n", insert: "", hasError: false },
+    ],
+  },
+  {
+    name: "renaming a member before directive-only groups preserves the following member",
+    source:
+      "struct S {\nint a;\n#ifndef M\n#define M\n#endif\n#ifndef N\n#define N\n#endif\nint b;\n};",
+    edits: [{ remove: "a;", insert: "z;", hasError: false }],
   },
   {
     name: "an interrupted member declaration needs its terminating semicolon",
